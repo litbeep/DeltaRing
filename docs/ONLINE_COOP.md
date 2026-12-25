@@ -3,7 +3,7 @@
 Addresses are for MCC 1.3528.0.0. "Read" means read in the shipping binary, "measured" means seen on the [test bench](TEST_BENCH.md) or in logs.
 Names of Halo 1 functions come from the symbols of the 2011 Xbox 360 Anniversary build.
 
-**State:** in Halo CE three or four machines play one mission together, also in a Workshop campaign (tested with Cursed Halo Again), without any setting: they start at the same moment, every controller works, all simulate the same world, and they leave together.
+**State:** in Halo CE three or four machines play one mission together, also in a Workshop campaign (tested with Cursed Halo Again), without any setting: they start at the same moment, every controller works, all simulate the same world, and they leave together. When a client's connection drops, the others play on.
 Split-screen and online work together: two machines, one of them (either one) with two players on a shared screen, play with three, and both with two play with four. The missions keep players 3 and 4 with the group. Halo 2 is not working with 3 yet.
 Everything was tested on one PC with hidden copies, with simulated lag and packet loss, but never over the real internet.
 
@@ -68,7 +68,7 @@ It is lockstep: machines exchange only inputs ("ticks", 30 per second), and ever
   - *Impatience.* The handshake (`0x23B570` receives, `0x23B2F0` sends) gives up after five packets in 2.5 s and is tried again 10 s later. A machine that is loading its map answers late, so the mod keeps a call going for 30 s.
   - *Forgotten answers.* The request to join and its answer are repeated when their packet is lost. The connection (280 bytes each, list at transport `+16`, count `+24`) notes that packet's number at `+198`, but a keepalive, sent after
     500 ms, overwrites it (in `0x20E3B0`), and once the keepalive arrives, the lost answer counts as delivered. The mod puts the number back.
-- **Falling behind:** a client that had caught up and is then 64 ticks behind pauses the host, as the engine does for client 1. The host gives up on one that makes no progress for 10 s.
+- **Falling behind:** a client that had caught up and is then 64 ticks behind pauses the host, as the engine does for client 1. The host gives up on one that makes no progress for 10 s, or is silent for 5 s.
 - **Leaving:** while the host leaves it repeats that to every client, and they set their own exit byte. The engine's event is sent once and sometimes missed one of two clients, which then stayed for about 15 s.
   A client that hears nothing from the host for 20 s leaves too; the engine didn't always notice that the host was gone and left clients in a frozen mission.
 - **Drift check:** each tick carries the host's random seed. The first difference is logged as `[CT] DESYNC` with the tick.
@@ -77,6 +77,28 @@ Simulated, 40 s late join: caught up in 1 to 5 s with up to 5 % packet loss and 
 
 MCC's `network_send` is the unreliable call (at most 1196 bytes), `network_send_direct` the reliable one (at most 15360). The last argument of all three calls is a channel number; the engine uses 1002 and 1009, MCC 103.
 Packets on a channel nobody reads pile up in memory, so the mod only sends to machines that spoke first.
+
+## When a machine drops out (`online.cpp`, `src/mcc/module/entry/halo1/dropout.cpp`)
+In the stock game the mission ends for everybody. Now, for a client that crashes or loses its line:
+
+| Silent for | What happens |
+|---|---|
+| 1 s | its players stand still instead of walking on |
+| about 2 s | the host pauses (64 ticks behind) |
+| 5 s | the host stops waiting: about 3 s of standstill in all |
+| 10 s | its players leave the world, so scripts that wait for all players don't wait for them |
+| back within about 14 s | it catches up and its players come back beside a teammate |
+| longer | its own game ends; the others play on, also after a checkpoint or restart, down to the host alone |
+
+With just two machines and one player each, the mod's channel isn't used and the engine notices the loss itself: 12 to 14 s of standstill, then the host plays on.
+
+- **The engine's part.** Every machine runs `0x55C40` when it loses any other; it sets the exit byte `0x2EA32E9` and reason 8. The host ignores it, a client does while it still has the host. The host's tick recording also stops without its
+  partner (`0x55E70`) and its flow byte waits for client 1's confirmations (`0x55F60`), so from the first loss on, or 5 s of silence, the host takes both over (`s_takeover`).
+- **Same tick everywhere.** Only the host decides who is gone, and writes it into each tick (mask bits 8-11). `dropout.cpp` acts on that and on the simulation alone: it removes the body as hot join does, blocks the respawn, and when nobody else is alive
+  it lets the body die instead, so that the game's own "everybody is dead" loads the checkpoint.
+- **A host that stood still** (loading, a hitch) doesn't blame the others: the time is added to their clocks, except for 1 s.
+- **Lost while the mission starts:** the engine's own wait of 20 s ends first, then the others play. The engine simulates one tick *before* that wait; a rule built on "the first tick" once switched the wait off for everybody.
+- **Not covered:** the host dropping out ends the mission for all (nobody else has the ticks); leaving through the pause menu still ends it for all, as in the stock game; a machine whose own game has ended can't rejoin.
 
 ## Missions with 3-4 players (`src/mcc/module/entry/halo1/regroup.cpp`)
 Applies to 3-4 players in split-screen, online and mixed. With two players every hook passes straight through.
@@ -100,12 +122,14 @@ Applies to 3-4 players in split-screen, online and mixed. With two players every
 Each action logs one `[RG]` line.
 
 **Limits:** scripts that test or hurt one certain player (some explosions and kill zones) still know two. If every other player on board dies during a dropship ride, the one in the back seat still steps out inside it. In The Silent Cartographer the two dropships land
-about 7 units apart, as the script wants. Losing a machine still ends the mission for everybody after about 14 s ("Connection interrupted"), as in plain two-player play; the handler is `0x55C40`.
+about 7 units apart, as the script wants.
 ## Workshop campaigns: Cursed Halo Again (2962107814)
 Every machine needs the same version of the mod. Its maps are ordinary Halo CE maps, so all of the above applies. Read from its 17 maps, and measured:
 - Each map has about 110 more scripts than the stock one. The special moves switch themselves off in co-op, and the Twitch effects only run when an outside program sets a number in the game's memory; on one machine only, that would break the co-op.
 - No script takes anything from the PC it runs on into the simulation. `sound_impulse_time` uses durations stored in the map (all 1833 in one map compared), not the language or sound settings. The first mission's tutorial waits for a button on the local PC, but co-op skips it.
-- **Kart races** (c30, c31, c33-c36, between The Library and Two Betrayals): one kart with two seats. Players 3 and 4 stand at the start line; the race and the campaign go on without them. Kill zones there only know players 0 and 1.
+- **Kart races** (c30, c31, c33-c36, between The Library and Two Betrayals): the maps give two players one kart with two seats (`kart14`). With 3-4 players the mod puts a second one beside or behind it, on level ground with nothing in between, when the script seats the
+  players: player 3 drives, player 4 rides along. It has no scenario name, which is how it is found again, so checkpoints need no handling. If it is empty and nobody on foot is within 15 units, it comes to the first player on foot, for who respawns or drove it into the water.
+  Water and lava kill everybody, every time (the scripts: two players, once each). Only `kart14` counts for the race's laps and result, and item boxes only work for it.
 
 ## Halo 2 (read; one failed run)
 

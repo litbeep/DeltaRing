@@ -184,8 +184,10 @@ namespace Halo1::Entry::HotJoin {
     Halo1Entry(entry_update, OFFSET_HALO1_PF_PLAYERS_UPDATE, void, players_update, void* state) {
         __int64 module = entry_update.m_target - entry_update.m_offset;
         if (s_active) Update(module);
+        Dropout::Before(module);
         Regroup::Update(module);
         ((players_update_t)entry_update.m_pOriginal)(state);
+        Dropout::After(module);
     }
 
     // A joiner's first body at a teammate's spot: while they spawn, the starting place the game picks is that spot
@@ -230,6 +232,7 @@ namespace Halo1::Entry::HotJoin {
 
     // Players who aren't in the mission don't spawn, and one who joined comes in at a teammate's spot if there is one.
     Halo1Entry(entry_spawn, OFFSET_HALO1_PF_PLAYER_SPAWN, void, player_spawn, int player) {
+        if (Dropout::Holds(player)) return;
         auto original = (player_spawn_t)entry_spawn.m_pOriginal;
         __int64 module = entry_spawn.m_target - entry_spawn.m_offset;
         char* globals = s_active ? Globals(module) : nullptr;

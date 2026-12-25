@@ -35,6 +35,12 @@ namespace Halo1::Entry {
         void Update(__int64 module);             // each tick
     }
 
+    namespace Dropout { // players whose machine is gone (dropout.cpp), from hot join's hooks
+        void Before(__int64 module);
+        void After(__int64 module);
+        bool Holds(int player);
+    }
+
     namespace Online {
         struct Status {
             int client = -1;
@@ -50,5 +56,6 @@ namespace Halo1::Entry {
             bool started = false;
         };
         Status GetStatus();
+        uint32_t Gone();
     }
 }

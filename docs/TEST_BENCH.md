@@ -49,6 +49,10 @@ uv run --no-project python h1coop.py again mission=2                            
 `mod=1` starts a mission of the first Workshop mod in the list, see the script's first lines. More scripts there: `sweep.py` plays many mission openings one after another and prints one line each,
 `whichmap.py` tells which map file is really loaded (the `hs` command answers ok to anything), `sessions.py` follows the engine's own network session, `starts.py` starts one mission again and again on a bad line until a machine doesn't get in, `rejoin.py` connects copies again after "Connection interrupted".
 
+**Dropouts and kart races:** `drop.py COPY how=kill|cut|freeze back=12` makes one copy crash, lose its line or stand still in a running mission and tells whether the others play on with equal worlds; `after.py 0,1` then loads the checkpoint and restarts.
+`startloss.py 1` kills client 1 while the start waits for everybody. `kart.py first missions=8,9,10,11,12,13` plays Cursed Halo's races and prints who sits, how far they got and whether the worlds are equal. MCC's menu sometimes
+swallows a button after an exit; "nobody was seated" at tick -1 only means the mission wasn't started.
+
 **Missions with 3-4 players on one screen:** `regroup.py` plays mission openings on copies that are not connected (`bench.ps1 up -Count 3 -NoJoin`), one mission per copy side by side, and prints how far each player is from the nearest other one.
 ```
 uv run --no-project python regroup.py missions=3,5,6 players=4 seconds=70

@@ -40,6 +40,9 @@ namespace Halo1::Entry::Online {
                  OFFSET_HALO1_PV_COOP_READY,
                  OFFSET_HALO1_PV_COOP_FLOW,
                  OFFSET_HALO1_PV_COOP_QUIT,
+                 OFFSET_HALO1_PV_COOP_QUIT_EVENT,
+                 OFFSET_HALO1_PV_COOP_SENT,
+                 OFFSET_HALO1_PV_COOP_PARTNER_SKIP,
                  OFFSET_HALO1_PV_PLAYER_COUNT,
                  OFFSET_HALO1_PV_GAME_TIME,
                  OFFSET_HALO1_PV_RANDOM_SEED,
@@ -68,6 +71,7 @@ namespace Halo1::Entry::Online {
         constexpr uint64_t kCallMs = 30000;
         constexpr uint64_t kStartDelayMs = 1000;
         constexpr uint64_t kStartTimeoutMs = 20000; // the engine's own limit for client 1
+        constexpr int kTicksBeforeWait = 5;
         constexpr uint64_t kPauseLogMs = 250;
         constexpr uint64_t kHostRosterWaitMs = 5000;
         constexpr uint64_t kClientRosterWaitMs = 15000;
@@ -91,6 +95,10 @@ namespace Halo1::Entry::Online {
         std::atomic<uint64_t> s_generation{0};
         std::atomic<uint64_t> s_matchmake_done_ms{0};
         std::atomic<bool> s_start_fired{false};
+        std::atomic<bool> s_engine_lost{false};
+        std::atomic<bool> s_takeover{false};
+        std::atomic<uint32_t> s_gone_now{0};  // decided by the host's pump
+        std::atomic<uint32_t> s_tick_gone{0}; // for the tick being simulated
 
         // Published roster table, read lock-free from several threads.
         std::atomic<int> s_roster_total{0};
@@ -164,8 +172,10 @@ namespace Halo1::Entry::Online {
         bool s_logged_index_mismatch = false;
         bool s_logged_partner_warn = false;
         bool s_start_done = false;
+        int s_start_ticks = 0;
         uint64_t s_start_wait_since = 0;
         uint64_t s_pause_since = 0;
+        uint64_t s_host_now = 0;
         bool s_left_with_host = false;
         uint64_t s_session_since = 0; // client: when its mission was running
 
@@ -349,12 +359,18 @@ namespace Halo1::Entry::Online {
             s_logged_index_mismatch = false;
             s_logged_partner_warn = false;
             s_start_done = false;
+            s_start_ticks = 0;
             s_start_wait_since = 0;
             s_pause_since = 0;
+            s_host_now = 0;
             s_left_with_host = false;
             s_session_since = 0;
             s_start_fired = false;
             s_matchmake_done_ms = 0;
+            s_engine_lost.store(false, std::memory_order_release);
+            s_takeover.store(false, std::memory_order_release);
+            s_gone_now.store(0, std::memory_order_release);
+            s_tick_gone.store(0, std::memory_order_release);
         }
 
         // Caller must hold s_mutex.
@@ -449,11 +465,18 @@ namespace Halo1::Entry::Online {
 
         bool ok = true;
         bool log_first = false;
+        bool log_start = false;
         {
             std::lock_guard<std::mutex> lock(s_mutex);
             SyncGenerationLocked(base);
             // State ticks (checkpoint, restart, cutscene) carry no player actions.
             if (tick.state == 0) {
+                // The engine simulates one tick before it waits for the others. More of them: its own wait ended without
+                // everybody.
+                if (!s_start_done && ++s_start_ticks > kTicksBeforeWait) {
+                    s_start_done = true;
+                    log_start = true;
+                }
                 tick.mask = s_tick_extras.mask;
                 std::memcpy(tick.extra, s_tick_extras.actions, sizeof(tick.extra));
             }
@@ -465,6 +488,8 @@ namespace Halo1::Entry::Online {
         }
         if (log_first)
             LOG_INFO("[CT] first tick pushed index={} seed={:#x}", tick.index, tick.seed);
+        if (log_start)
+            LOG_INFO("[CT] start: without everybody, the engine has stopped waiting");
         if (!ok)
             LOG_INFO("[CT] host tick index jump; restarted at index={}", tick.index);
         return ret;
@@ -497,7 +522,7 @@ namespace Halo1::Entry::Online {
             {
                 std::lock_guard<std::mutex> lock(s_mutex);
                 SyncGenerationLocked(base);
-                pause = s_host_link.ShouldWait(now);
+                pause = s_host_link.ShouldWait(s_host_now);
                 if (pause && s_pause_since == 0) {
                     s_pause_since = now;
                 } else if (!pause && s_pause_since != 0) {
@@ -533,7 +558,7 @@ namespace Halo1::Entry::Online {
                     if (ready_after != 0) {
                         int machines = Machines(base);
                         uint64_t after_now = GetTickCount64();
-                        ready_count = s_host_link.ReadyCount(after_now);
+                        ready_count = s_host_link.ReadyCount(s_host_now);
                         waited_ms = (after_now >= s_start_wait_since) ? (after_now - s_start_wait_since) : 0;
                         if (ready_count >= machines - 1) {
                             s_start_done = true;
@@ -725,6 +750,8 @@ namespace Halo1::Entry::Online {
                     SyncGenerationLocked(base);
                     auto it = s_extras.find(front.index);
                     s_tick_extras = (it != s_extras.end()) ? it->second : Extras{};
+                    if (front.state == 0)
+                        s_tick_gone.store((s_tick_extras.mask >> TickLink::kGoneShift) & 0xFu, std::memory_order_release);
                     // State ticks leave the queue elsewhere, so older entries can remain.
                     s_extras.erase(s_extras.begin(), s_extras.upper_bound(front.index));
                 }
@@ -735,8 +762,14 @@ namespace Halo1::Entry::Online {
     }
 
     Halo1Entry(entry_coop_tick_actions, OFFSET_HALO1_PF_COOP_TICK_ACTIONS, char, coop_tick_actions, char* slots, uint32_t* mask) {
-        if (!Active())
+        if (!Active()) {
+            uintptr_t base = ModuleBase();
+            uint32_t gone = (base && ClientId(base) == 0 && Machines(base) >= 2)
+                ? s_gone_now.load(std::memory_order_acquire)
+                : 0u;
+            s_tick_gone.store(gone, std::memory_order_release);
             return ((coop_tick_actions_t)entry_coop_tick_actions.m_pOriginal)(slots, mask);
+        }
 
         uintptr_t base = ModuleBase();
         int id = base ? ClientId(base) : -1;
@@ -786,12 +819,18 @@ namespace Halo1::Entry::Online {
 
         bool log_first_input[TickLink::kMaxPlayers]{};
         if (id == 0) {
-            uint64_t now = GetTickCount64();
+            uint32_t gone = s_gone_now.load(std::memory_order_acquire);
+            s_tick_gone.store(gone, std::memory_order_release);
+            bool player1_local = false;
+            bool player1_applied = false;
             {
                 std::lock_guard<std::mutex> lock(s_mutex);
                 SyncGenerationLocked(base);
+                s_tick_extras.mask |= (gone << TickLink::kGoneShift);
                 for (int i = 0; i < saved_count; ++i) {
                     const SavedLocal& sl = saved[i];
+                    if (sl.player == 1)
+                        player1_local = true;
                     if (!sl.set || sl.player < 0 || sl.player >= TickLink::kMaxPlayers)
                         continue;
                     std::memcpy(slots + TickLink::kActionSize * sl.player, sl.action, TickLink::kActionSize);
@@ -806,9 +845,17 @@ namespace Halo1::Entry::Online {
                     }
                 }
                 for (int player = 1; player < TickLink::kMaxPlayers; ++player) {
-                    const uint8_t* action = s_host_link.Action(player, now);
+                    const uint8_t* action = s_host_link.Action(player, s_host_now);
                     if (!action)
                         continue;
+                    if (player == 1)
+                        player1_applied = true;
+                    uint8_t rested[TickLink::kActionSize];
+                    if (s_host_link.Quiet(player, s_host_now)) {
+                        std::memcpy(rested, action, sizeof(rested));
+                        TickLink::Rest(rested);
+                        action = rested;
+                    }
                     std::memcpy(slots + TickLink::kActionSize * player, action, TickLink::kActionSize);
                     *mask |= (1u << player);
                     if (player >= 2) {
@@ -820,6 +867,11 @@ namespace Halo1::Entry::Online {
                         log_first_input[player] = true;
                     }
                 }
+            }
+            // The engine fills slot 1 with the last input it got when nobody replaced it.
+            if (slots && s_takeover.load(std::memory_order_acquire) &&
+                ((gone & (1u << 1)) != 0 || (!player1_applied && !player1_local))) {
+                std::memset(slots + TickLink::kActionSize * 1, 0, TickLink::kActionSize);
             }
             for (int player = 1; player < TickLink::kMaxPlayers; ++player) {
                 if (log_first_input[player])
@@ -1163,6 +1215,78 @@ namespace Halo1::Entry::Online {
         return served;
     }
 
+    Halo1Entry(entry_coop_lost_machine, OFFSET_HALO1_PF_COOP_LOST_MACHINE, char, coop_lost_machine) {
+        uintptr_t base = ModuleBase();
+        if (Machines(base) < 2)
+            return ((coop_lost_machine_t)entry_coop_lost_machine.m_pOriginal)();
+
+        int id = ClientId(base);
+        if (id == 0) {
+            bool active = Active();
+            {
+                std::lock_guard<std::mutex> lock(s_mutex);
+                SyncGenerationLocked(base);
+                s_engine_lost.store(true, std::memory_order_release);
+                s_takeover.store(true, std::memory_order_release);
+                if (!active)
+                    s_gone_now.store(1u << 1, std::memory_order_release);
+            }
+            LOG_INFO("[CT] engine reported a lost machine; host keeps going");
+            return 1;
+        }
+        if (id >= 1 && Active()) {
+            uintptr_t session = pre_read<uintptr_t>(base + OFFSET_HALO1_PV_COOP_SESSION, 0);
+            uintptr_t transport = session ? pre_read<uintptr_t>(session + 48, 0) : 0;
+            int index = transport ? pre_read<int>(transport + 88, -1) : -1;
+            uintptr_t peers = transport ? pre_read<uintptr_t>(transport + 72, 0) : 0;
+            bool connected = peers && index >= 0 &&
+                             (pre_read<uint32_t>(peers + 280ull * static_cast<size_t>(index), 0) & 2u) != 0;
+            uint64_t now = GetTickCount64();
+            uint64_t heard = 0;
+            {
+                std::lock_guard<std::mutex> lock(s_mutex);
+                SyncGenerationLocked(base);
+                heard = s_client_link.heard();
+            }
+            bool mod_alive = (heard != 0 && now >= heard && now - heard < 2000);
+            if (connected || mod_alive) {
+                LOG_INFO("[CT] ignored lost machine on client {} (connected={} mod_alive={})",
+                         id, connected ? 1 : 0, mod_alive ? 1 : 0);
+                return 1;
+            }
+        }
+        return ((coop_lost_machine_t)entry_coop_lost_machine.m_pOriginal)();
+    }
+
+    Halo1Entry(entry_coop_partner_there, OFFSET_HALO1_PF_COOP_PARTNER_THERE, bool, coop_partner_there) {
+        uintptr_t base = ModuleBase();
+        if (Machines(base) >= 2 && s_takeover.load(std::memory_order_acquire) && ClientId(base) == 0)
+            return true;
+        return ((coop_partner_there_t)entry_coop_partner_there.m_pOriginal)();
+    }
+
+    Halo1Entry(entry_coop_host_send, OFFSET_HALO1_PF_COOP_HOST_SEND, char, coop_host_send, uintptr_t a1) {
+        uintptr_t base = ModuleBase();
+        if (Machines(base) >= 2 && s_takeover.load(std::memory_order_acquire) && ClientId(base) == 0 &&
+            *reinterpret_cast<uintptr_t*>(base + OFFSET_HALO1_PV_COOP_SESSION) != 0) {
+            auto* sent = reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_SENT);
+            if (*sent != 0)
+                return 0;
+            *sent = 1;
+            *reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_FLOW) = 1;
+            *reinterpret_cast<int*>(base + OFFSET_HALO1_PV_COOP_HOST_QUEUE + 8) = 0;
+            bool clear_skip = !Active();
+            if (!clear_skip) {
+                std::lock_guard<std::mutex> lock(s_mutex);
+                clear_skip = !s_host_link.Here(1, s_host_now);
+            }
+            if (clear_skip)
+                *reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_PARTNER_SKIP) = 0;
+            return 1;
+        }
+        return ((coop_host_send_t)entry_coop_host_send.m_pOriginal)(a1);
+    }
+
     Halo1Entry(entry_matchmake, OFFSET_HALO1_PF_MATCHMAKE, void, matchmake, uintptr_t a1, uintptr_t a2) {
         if (Active()) {
             // A new load resets first, so that it can't wipe the time noted below.
@@ -1274,6 +1398,8 @@ namespace Halo1::Entry::Online {
                 bool log_first_ack[TickLink::kMaxClients]{};
                 int first_ack_next[TickLink::kMaxClients]{};
                 bool log_status = false;
+                bool log_gone = false;
+                uint32_t gone_snap = 0;
                 int st_end = 0;
                 TickLink::Ack rejected{};
                 struct PeerSnap { bool connected; int next; uint64_t age_ms; };
@@ -1287,6 +1413,9 @@ namespace Halo1::Entry::Online {
                         s_logged_partner_warn = true;
                         log_partner_warn = true;
                     }
+
+                    // Repair any stall gap before incoming packets refresh `heard`.
+                    s_host_link.Advance(now);
 
                     for (const auto& pkt : tick_in) {
                         TickLink::Ack ack{};
@@ -1316,6 +1445,33 @@ namespace Halo1::Entry::Online {
                         }
                     }
 
+                    s_host_now = now;
+                    uint32_t prev_gone = s_gone_now.load(std::memory_order_acquire);
+                    uint32_t gone = 0;
+                    if (session_exists && s_start_done) {
+                        if (s_engine_lost.load(std::memory_order_acquire) || s_host_link.Silent(now))
+                            s_takeover.store(true, std::memory_order_release);
+                        uint32_t present = 1u;
+                        for (int slot = 1; slot < Roster::kMaxPlayers; ++slot) {
+                            int g = LocalGuest(slot);
+                            if (g >= 0 && g < count)
+                                present |= (1u << g);
+                        }
+                        for (int c = 1; c < TickLink::kMaxClients && c < count; ++c) {
+                            if (!s_host_link.Here(c, now))
+                                continue;
+                            present |= (1u << c);
+                            present |= s_roster.GuestMask(s_host_link.peer(c).id);
+                        }
+                        uint32_t all = (count >= 32) ? ~0u : ((1u << count) - 1u);
+                        gone = all & ~present;
+                    }
+                    s_gone_now.store(gone, std::memory_order_release);
+                    if (gone != prev_gone) {
+                        log_gone = true;
+                        gone_snap = gone;
+                    }
+
                     s_host_link.Service(now, session_exists, leaving, push_out);
 
                     if (now >= s_last_status_ms && now - s_last_status_ms >= kStatusIntervalMs) {
@@ -1332,6 +1488,9 @@ namespace Halo1::Entry::Online {
                 }
 
                 send_outgoing();
+
+                if (log_gone)
+                    LOG_INFO("[CT] players gone: mask={:#x}", gone_snap);
 
                 if (rejected.magic)
                     LOG_INFO("[CT] ignored a packet: magic={:#x} version={} client={} count={} (ours: version={} count={})",
@@ -1462,6 +1621,9 @@ namespace Halo1::Entry::Online {
                 }
 
                 if (leave_now || host_gone) {
+                    // Its quit event would end the mission for the others if the line came back just then.
+                    if (host_gone)
+                        *reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_QUIT_EVENT) = 0;
                     *reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_QUIT) = 1;
                     LOG_INFO("[CT] {}, leaving too", leave_now ? "host left the mission" : "nothing heard from the host any more");
                 }
@@ -1486,8 +1648,16 @@ namespace Halo1::Entry::Online {
         s_pump_last_ms.store(0, std::memory_order_release);
         s_logged_pump_tid.store(false, std::memory_order_release);
         s_logged_create_tid.store(false, std::memory_order_release);
+        s_engine_lost.store(false, std::memory_order_release);
+        s_takeover.store(false, std::memory_order_release);
+        s_gone_now.store(0, std::memory_order_release);
+        s_tick_gone.store(0, std::memory_order_release);
     }
     const bool s_reset = (Halo1EntrySet()->on_remove(&Reset), true);
+
+    uint32_t Gone() {
+        return s_tick_gone.load(std::memory_order_acquire);
+    }
 
     Status GetStatus() {
         Status st{};
@@ -1497,7 +1667,6 @@ namespace Halo1::Entry::Online {
         st.locals = s_roster_locals.load(std::memory_order_acquire);
         st.active = (st.players != 0);
         st.client = ClientId(base);
-        uint64_t now = GetTickCount64();
         std::lock_guard<std::mutex> lock(s_mutex);
         SyncGenerationLocked(base);
         st.end = s_host_link.end();
@@ -1505,7 +1674,7 @@ namespace Halo1::Entry::Online {
         st.waiting = static_cast<int>(s_client_link.waiting());
         st.started = s_client_link.started();
         st.desync_tick = s_desync_tick;
-        st.ready = (st.client == 0) ? s_host_link.ReadyCount(now) : 0;
+        st.ready = (st.client == 0) ? s_host_link.ReadyCount(s_host_now) : 0;
         return st;
     }
 }

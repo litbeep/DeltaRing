@@ -1,8 +1,9 @@
 // Halo CE missions with 3-4 players: the maps' scripts know two, (players) 0 and 1, and teleport, seat and freeze only
 // those, and a mission has two starting places. What a script does to (players) 1 (the anchor) is done for the players
-// after it (the extras) too, and a player who finds both starting places taken spawns beside a teammate. All of it
-// runs in the lockstep simulation and decides from simulation state alone, so every machine does the same on the same
-// tick; nothing is kept between ticks.
+// after it (the extras) too, and a player who finds both starting places taken spawns beside a teammate. In kart races,
+// there is a second kart for the extras, and water and lava kill them too. All of it runs in the lockstep
+// simulation and decides from simulation state alone, so every machine does the same on the same tick; nothing is kept
+// between ticks.
 #include "halo1.h"
 
 #include "global/Global.h"
@@ -17,6 +18,12 @@ namespace Halo1::Entry::Regroup {
                  OFFSET_HALO1_PF_OBJECT_TELEPORTED, OFFSET_HALO1_PF_START_LOCATION, OFFSET_HALO1_PF_UNIT_PLACE_AT,
                  OFFSET_HALO1_PF_TRIGGER_CONTAINS, OFFSET_HALO1_PF_COLLISION_RAY, OFFSET_HALO1_PF_TAG_GET,
                  OFFSET_HALO1_PF_PLAYER_MOVE_BESIDE, OFFSET_HALO1_PV_TAG_DATA, OFFSET_HALO1_PV_TAG_DATA_ADDRESS);
+
+    // Separate gate so a missing offset only turns off kart races.
+    ::AlphaRing::Feature kart_feature{"Halo CE kart races",
+                                      {OFFSET_HALO1_PV_OBJECTS, OFFSET_HALO1_PV_NAMED_OBJECTS,
+                                       OFFSET_HALO1_PF_OBJECT_PLACEMENT_DATA_NEW, OFFSET_HALO1_PF_OBJECT_NEW,
+                                       OFFSET_HALO1_PF_OBJECT_SET_POSITION, OFFSET_HALO1_PF_OBJECT_TELEPORTED}};
 
     constexpr int kPlayers = 4;
 
@@ -184,18 +191,144 @@ namespace Halo1::Entry::Regroup {
         }
     }
 
+    // A block in a tag, by the address the tag gives; null: empty.
+    char* TagBlock(__int64 module, int address) {
+        char* base = *(char**)(module + OFFSET_HALO1_PV_TAG_DATA);
+        if (base == nullptr || address == 0) return nullptr;
+        return base + address - *(__int64*)(module + OFFSET_HALO1_PV_TAG_DATA_ADDRESS);
+    }
+
     // The label of a seat in the vehicle's tag, by name or by index; null: no such seat.
     char* SeatLabel(__int64 module, int vehicle, const char* name, int index = -1) {
         char* data = VehicleData(module, vehicle);
         char* tag = data ? ((char* (*)(int))(module + OFFSET_HALO1_PF_TAG_GET))(*(int*)data) : nullptr;
-        if (tag == nullptr || *(int*)(tag + 0x2E8) == 0) return nullptr;
-        char* seats = *(char**)(module + OFFSET_HALO1_PV_TAG_DATA) + *(int*)(tag + 0x2E8) -
-                      *(__int64*)(module + OFFSET_HALO1_PV_TAG_DATA_ADDRESS);
+        char* seats = tag ? TagBlock(module, *(int*)(tag + 0x2E8)) : nullptr;
+        if (seats == nullptr) return nullptr;
         for (int i = 0; i < *(int*)(tag + 0x2E4); ++i) { // 0x11C each, label at +4
             char* label = seats + 0x11C * i + 4;
             if (name ? _stricmp(label, name) == 0 : i == index) return label;
         }
         return nullptr;
+    }
+
+    constexpr int kNamedObjects = 640;
+
+    int NamedObject(__int64 module, const char* name) {
+        char* scenario = *(char**)(module + OFFSET_HALO1_PV_SCENARIO);
+        int* handles = *(int**)(module + OFFSET_HALO1_PV_NAMED_OBJECTS);
+        if (scenario == nullptr || handles == nullptr) return -1;
+        char* names = TagBlock(module, *(int*)(scenario + 0x208));
+        if (names == nullptr) return -1;
+        int count = (std::min)(*(int*)(scenario + 0x204), kNamedObjects);
+        for (int i = 0; i < count; ++i)
+            if (_stricmp(names + 36 * i, name) == 0) return handles[i];
+        return -1;
+    }
+
+    // The race kart the scripts know, only when it has both seats a kart uses.
+    int Kart(__int64 module) {
+        if (!kart_feature.Available()) return -1;
+        int kart = NamedObject(module, "kart14");
+        if (kart == -1) return -1;
+        if (SeatLabel(module, kart, "WS-driver") == nullptr || SeatLabel(module, kart, "WS-passenger") == nullptr)
+            return -1;
+        return kart;
+    }
+
+    // An unnamed vehicle with the same tag as `kart`; no script creates one, so it can only be the spare.
+    int SpareKart(__int64 module, int kart) {
+        char* kart_data = VehicleData(module, kart);
+        char* objects = *(char**)(module + OFFSET_HALO1_PV_OBJECTS);
+        char* scenario = *(char**)(module + OFFSET_HALO1_PV_SCENARIO);
+        int* handles = *(int**)(module + OFFSET_HALO1_PV_NAMED_OBJECTS);
+        if (kart_data == nullptr || objects == nullptr || scenario == nullptr || handles == nullptr) return -1;
+        int tag = *(int*)kart_data;
+        int capacity = *(short*)(objects + 32);
+        char* entries = objects + *(int*)(objects + 52);
+        int name_count = (std::min)(*(int*)(scenario + 0x204), kNamedObjects);
+        for (int i = 0; i < capacity; ++i) {
+            char* entry = entries + 12 * i;
+            unsigned short salt = *(unsigned short*)entry;
+            if (salt == 0 || (unsigned char)entry[3] != 1) continue;
+            int handle = (int)((unsigned)salt << 16 | (unsigned)i);
+            if (handle == kart) continue;
+            char* data = VehicleData(module, handle);
+            if (data == nullptr || *(int*)data != tag) continue;
+            bool named = false;
+            for (int n = 0; n < name_count && !named; ++n) named = handles[n] == handle;
+            if (!named) return handle;
+        }
+        return -1;
+    }
+
+    // A vehicle, or a player other than `ignore`, stands there.
+    bool Occupied(__int64 module, Point at, float radius, int ignore) {
+        float limit2 = radius * radius;
+        auto near_ = [&](int object) {
+            Point there = Origin(module, object);
+            float x = at.x - there.x, y = at.y - there.y, z = at.z - there.z;
+            return x * x + y * y + z * z < limit2;
+        };
+        for (int i = 0; i < kPlayers; ++i) {
+            int unit = Unit(module, i);
+            if (unit != -1 && unit != ignore && near_(unit)) return true;
+        }
+        char* objects = *(char**)(module + OFFSET_HALO1_PV_OBJECTS);
+        if (objects == nullptr) return false;
+        int capacity = *(short*)(objects + 32);
+        char* entries = objects + *(int*)(objects + 52);
+        for (int i = 0; i < capacity; ++i) {
+            char* entry = entries + 12 * i;
+            unsigned short salt = *(unsigned short*)entry;
+            if (salt == 0 || (unsigned char)entry[3] != 1) continue;
+            if (near_((int)((unsigned)salt << 16 | (unsigned)i))) return true;
+        }
+        return false;
+    }
+
+    // A free spot for a kart around `around`, matching its facing.
+    bool KartSpot(__int64 module, int around, Point* spot, Point* forward, Point* up) {
+        char* data = ((char* (*)(int, unsigned))(module + OFFSET_HALO1_PF_OBJECT_TRY_AND_GET))(around, 3);
+        if (data == nullptr) return false;
+        Point start = Origin(module, around);
+        *forward = *(Point*)(data + 48);
+        *up = *(Point*)(data + 60);
+        Point right{forward->y * up->z - forward->z * up->y, forward->z * up->x - forward->x * up->z,
+                    forward->x * up->y - forward->y * up->x};
+        constexpr float kCandidates[][2] = {{0.8f, 0.0f},  {0.0f, 1.1f},  {0.8f, 1.1f},
+                                            {1.6f, 0.0f},  {0.0f, 2.2f},  {-0.8f, 0.0f},
+                                            {-0.8f, 1.1f}, {0.8f, -1.1f}, {0.0f, -1.6f}};
+        for (auto& c : kCandidates) {
+            Point at{start.x + right.x * c[0] - forward->x * c[1], start.y + right.y * c[0] - forward->y * c[1],
+                     start.z};
+            // The low ray: the last race's castle has a wall of bumper height beside the grid, and lava behind it.
+            bool open = true;
+            for (float height : {0.12f, 0.3f})
+                open = open && !Ray(module, {start.x, start.y, start.z + height}, {at.x - start.x, at.y - start.y, 0.0f},
+                                    around, nullptr);
+            for (float side : {-0.3f, 0.3f}) // level ground under every wheel
+                for (float along : {-0.4f, 0.4f})
+                    open = open && Ray(module, {at.x + right.x * side + forward->x * along,
+                                                at.y + right.y * side + forward->y * along, at.z + 0.3f},
+                                       {0, 0, -0.7f}, around, nullptr);
+            if (!open || !Ground(module, at, around) || Occupied(module, at, 0.7f, around)) continue;
+            *spot = {at.x, at.y, at.z + 0.05f};
+            return true;
+        }
+        return false;
+    }
+
+    int SpawnKart(__int64 module, int kart, int around) {
+        char* kart_data = VehicleData(module, kart);
+        Point spot, forward, up;
+        if (kart_data == nullptr || !KartSpot(module, around, &spot, &forward, &up)) return -1;
+        alignas(16) char placement[0x100] = {}; // object_placement_data is 0x8C bytes
+        ((void (*)(void*, int, int))(module + OFFSET_HALO1_PF_OBJECT_PLACEMENT_DATA_NEW))(placement, *(int*)kart_data,
+                                                                                          -1);
+        *(Point*)(placement + 0x1C) = spot;
+        *(Point*)(placement + 0x38) = forward;
+        *(Point*)(placement + 0x44) = up;
+        return ((int (*)(void*))(module + OFFSET_HALO1_PF_OBJECT_NEW))(placement);
     }
 
     struct Seat {
@@ -231,9 +364,27 @@ namespace Halo1::Entry::Regroup {
     // get seats in something that isn't a pelican; a script may also put others in a vehicle a player already drives.
     void SeatExtras(__int64 module, const Party& party, int vehicle, int before, void* enter) {
         if (enter == nullptr || party.count == 0 || vehicle == -1 || Vehicle(module, party.anchor) != vehicle) return;
+        int spare = -1;
+        if (Records(module) >= 3 && kart_feature.Available()) {
+            int kart = Kart(module);
+            if (vehicle == kart) {
+                spare = SpareKart(module, kart);
+                if (spare == -1) spare = SpawnKart(module, kart, kart);
+            }
+        }
         for (int k = 0; k < party.count; ++k) {
             int unit = party.unit[k];
-            if (Vehicle(module, unit) == vehicle) continue;
+            int in = Vehicle(module, unit);
+            if (in == vehicle || (spare != -1 && in == spare)) continue;
+            if (spare != -1) {
+                ((void (*)(int, int, const char*))enter)(unit, spare, "WS-driver");
+                if (Vehicle(module, unit) != spare)
+                    ((void (*)(int, int, const char*))enter)(unit, spare, "WS-passenger");
+                if (Vehicle(module, unit) == spare) {
+                    Log(module, party.index[k], "seated in the spare kart", party.anchor);
+                    continue;
+                }
+            }
             auto sit = [&](const Seat& seat) {
                 char* label = seat.as ? SeatLabel(module, vehicle, seat.name) : nullptr;
                 if (seat.as && label == nullptr) return false;
@@ -334,6 +485,66 @@ namespace Halo1::Entry::Regroup {
             if (Unit(module, i) == unit && !GoodSpot(module, unit, Origin(module, unit), anchor))
                 FindSpot(module, unit, anchor, &spot);
             Log(module, i, "left the back seat", anchor);
+        }
+        if (!kart_feature.Available() || Records(module) < 3) return;
+        int kart = Kart(module);
+        if (kart == -1) return;
+        // Spare kart: create or bring beside the first player on foot when missing or nobody on foot is near an empty one.
+        int spare = SpareKart(module, kart);
+        bool occupied = false;
+        if (spare != -1)
+            for (int i = 0; i < kPlayers && !occupied; ++i) {
+                int unit = Unit(module, i);
+                occupied = unit != -1 && Vehicle(module, unit) == spare;
+            }
+        int foot = -1, foot_index = -1;
+        bool near_spare = false;
+        Point spare_at = spare != -1 ? Origin(module, spare) : Point{};
+        for (int i = 0; i < kPlayers; ++i) {
+            int unit = Unit(module, i);
+            if (unit == -1 || Vehicle(module, unit) != -1) continue;
+            if (foot == -1) {
+                foot = unit;
+                foot_index = i;
+            }
+            if (spare != -1 && !occupied) {
+                Point at = Origin(module, unit);
+                float x = at.x - spare_at.x, y = at.y - spare_at.y, z = at.z - spare_at.z;
+                if (x * x + y * y + z * z < 15.0f * 15.0f) near_spare = true;
+            }
+        }
+        if (foot != -1 && !occupied) {
+            if (spare == -1) {
+                if (SpawnKart(module, kart, foot) != -1) Log(module, foot_index, "got a spare kart", foot);
+            } else if (!near_spare) {
+                Point spot, forward, up;
+                if (KartSpot(module, foot, &spot, &forward, &up)) {
+                    ((void (*)(int, Point*, Point*, Point*))(module + OFFSET_HALO1_PF_OBJECT_SET_POSITION))(
+                        spare, &spot, &forward, &up);
+                    ((void (*)(int))(module + OFFSET_HALO1_PF_OBJECT_TELEPORTED))(spare);
+                    Log(module, foot_index, "got the spare kart", foot);
+                }
+            }
+        }
+        // The race scripts kill (players) 0 and 1 in the water or lava, once each. Here it's everybody, every time.
+        char* scenario = *(char**)(module + OFFSET_HALO1_PV_SCENARIO);
+        char* volumes = scenario ? TagBlock(module, *(int*)(scenario + 0x364)) : nullptr;
+        int volume_count = scenario ? *(int*)(scenario + 0x360) : 0;
+        if (volumes == nullptr || volume_count <= 0) return;
+        auto contains = (char (*)(short, Point*))(module + OFFSET_HALO1_PF_TRIGGER_CONTAINS);
+        for (int i = 0; i < kPlayers; ++i) {
+            int unit = Unit(module, i);
+            char* data = unit == -1 ? nullptr : ((char* (*)(int, unsigned))(module + OFFSET_HALO1_PF_OBJECT_TRY_AND_GET))(unit, 3);
+            if (data == nullptr || (*(unsigned short*)(data + 194) & 0x20) != 0) continue;
+            Point at = Origin(module, unit);
+            for (int v = 0; v < volume_count; ++v) {
+                const char* name = volumes + 0x60 * v + 4;
+                if (_stricmp(name, "water") != 0 && _stricmp(name, "lava") != 0) continue;
+                if (contains((short)v, &at)) {
+                    *(unsigned short*)(data + 194) |= 0x20;
+                    break;
+                }
+            }
         }
     }
 

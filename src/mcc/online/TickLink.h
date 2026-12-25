@@ -10,7 +10,8 @@
 // Unreliable packet protocol and resend window for Halo 1 lockstep ticks.
 namespace MCC::Online::TickLink {
     constexpr uint32_t kMagic = 0x43544944;
-    constexpr uint8_t kVersion = 3;
+    constexpr uint8_t kVersion = 4;
+    constexpr int kGoneShift = 8;
     constexpr uint8_t kKindAck = 1;
     constexpr uint8_t kKindTicks = 2;
     constexpr uint8_t kAckReady = 1;
@@ -30,8 +31,21 @@ namespace MCC::Online::TickLink {
     constexpr uint64_t kIdleMs = 500;
     constexpr uint64_t kLeaveMs = 50;
     constexpr uint64_t kAckMs = 100;
+    constexpr uint64_t kQuietMs = 1000;
+    constexpr uint64_t kWaitSilentMs = 5000;
+    constexpr uint64_t kStallMs = 1000;
     constexpr uint64_t kPeerTimeoutMs = 10000;
     constexpr uint64_t kMaxWaitMs = 10000;
+
+    // Zero movement, buttons, trigger and flags so a quiet player stands still instead of walking on.
+    inline void Rest(uint8_t* action) {
+        if (!action)
+            return;
+        std::memset(action + 0, 0, sizeof(uint32_t));
+        std::memset(action + 12, 0, sizeof(float) * 2);
+        std::memset(action + 20, 0, sizeof(float));
+        std::memset(action + 30, 0, sizeof(uint16_t));
+    }
 
     // The first 108 bytes are the engine's record; "time" carries the simulation seed.
     struct Tick {
@@ -39,7 +53,7 @@ namespace MCC::Online::TickLink {
         int32_t state;
         int32_t index;
         uint32_t seed;
-        uint32_t mask;             // bit = player number; which of `extra` are set (players 2 and 3)
+        uint32_t mask;             // bits 0-3 which of `extra` are set; bits 8-11 players whose machine is gone
         uint8_t extra[2][48];      // players 2 and 3
     };
 
@@ -110,10 +124,62 @@ namespace MCC::Online::TickLink {
         void Reset() {
             ticks_.clear();
             first_ = 0;
+            last_ = 0;
+            has_clock_ = false;
             for (Peer& p : peers_)
                 p = Peer{};
             for (ActionSlot& slot : actions_)
                 slot = ActionSlot{};
+        }
+
+        // Shift peer timers forward when this machine itself stood still, so peers are not blamed for it. All but
+        // kStallMs of it: on a machine that is slow all the time a silent peer must still run out of time.
+        void Advance(uint64_t now) {
+            if (has_clock_ && now > last_ && now - last_ > kStallMs) {
+                uint64_t gap = now - last_ - kStallMs;
+                for (Peer& p : peers_) {
+                    if (!p.connected)
+                        continue;
+                    p.heard = (p.heard >= now || now - p.heard <= gap) ? now : p.heard + gap;
+                    p.progress = (p.progress >= now || now - p.progress <= gap) ? now : p.progress + gap;
+                    if (p.waiting) {
+                        p.wait_since = (p.wait_since >= now || now - p.wait_since <= gap)
+                                           ? now
+                                           : p.wait_since + gap;
+                    }
+                }
+            }
+            last_ = now;
+            has_clock_ = true;
+        }
+
+        bool Here(int client, uint64_t now) const {
+            if (client < 0 || client >= kMaxClients)
+                return false;
+            const Peer& p = peers_[client];
+            if (!p.connected)
+                return false;
+            return now < p.heard || now - p.heard <= kPeerTimeoutMs;
+        }
+
+        bool Silent(uint64_t now) const {
+            for (const Peer& p : peers_) {
+                if (p.connected && now >= p.heard && now - p.heard >= kWaitSilentMs)
+                    return true;
+            }
+            return false;
+        }
+
+        bool Quiet(int player, uint64_t now) const {
+            if (player < 0 || player >= kMaxPlayers)
+                return false;
+            const ActionSlot& slot = actions_[player];
+            if (!slot.set || slot.client < 0 || slot.client >= kMaxClients)
+                return false;
+            const Peer& p = peers_[slot.client];
+            if (!p.connected)
+                return false;
+            return now >= p.heard && now - p.heard > kQuietMs;
         }
 
         // First tick sets first index; any gap resets the stream and returns false.
@@ -230,7 +296,7 @@ namespace MCC::Online::TickLink {
             int stream_end = end();
             for (Peer& p : peers_) {
                 if (!p.connected || !p.ready ||
-                    (now >= p.heard && now - p.heard > kPeerTimeoutMs)) {
+                    (now >= p.heard && now - p.heard > kWaitSilentMs)) {
                     p.follows = false;
                     p.waiting = false;
                     continue;
@@ -374,6 +440,8 @@ namespace MCC::Online::TickLink {
 
         std::deque<Tick> ticks_;
         int first_ = 0;
+        uint64_t last_ = 0;
+        bool has_clock_ = false;
         Peer peers_[kMaxClients]{};
         ActionSlot actions_[kMaxPlayers]{};
     };

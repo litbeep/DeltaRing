@@ -34,6 +34,8 @@ DefOffset(OFFSET_HALO1_PF_PLAYER_SET_UNIT, 0xAD2404) // void (int player, int un
 DefOffset(OFFSET_HALO1_PF_OBJECT_SET_POSITION, 0xB359E8) // void (int object, point3*, vector3* forward, vector3* up) - null keeps
 DefOffset(OFFSET_HALO1_PF_OBJECT_TELEPORTED, 0xBA83EC) // void (int object) - what object_teleport resets after the move
 DefOffset(OFFSET_HALO1_PF_PLAYER_MOVE_BESIDE, 0xAD2FBC) // bool (int player, int other, void*) - moves a just-spawned player's unit beside another player (the co-op respawn, players_update 0xAD058F); true when it did
+DefOffset(OFFSET_HALO1_PV_RESPAWN_WAITING, 0x2B23718) // byte: a player has no body; players_update sets it each tick
+DefOffset(OFFSET_HALO1_PV_RESPAWN_TICKS, 0x2B2373E) // int16: for how long, the co-op respawn is tried after 90
 
 // missions with 3-4 players (module/entry/halo1/regroup.cpp); the first six are what script functions call, only they do
 DefOffset(OFFSET_HALO1_PF_SCRIPT_TELEPORT, 0xC57B9C) // void (int object, short flag, char move) - object_teleport, and object_set_facing with move 0
@@ -49,6 +51,8 @@ DefOffset(OFFSET_HALO1_PF_UNIT_PLACE_AT, 0xBB019C) // char (int unit, int beside
 DefOffset(OFFSET_HALO1_PF_TRIGGER_CONTAINS, 0xB720A0) // char (short trigger_volume, float* point)
 DefOffset(OFFSET_HALO1_PF_COLLISION_RAY, 0xB913FC) // char (int flags, float* from, float* vector, int ignore_object, void* result) - fraction at +0x14, object hit at +0x38
 DefOffset(OFFSET_HALO1_PV_SCENARIO, 0x1C55C78) // scenario*, trigger volume count at +0x360
+DefOffset(OFFSET_HALO1_PV_OBJECTS, 0x1C42248) // objects data array*, element 12: int16 salt, type at +3 (1: vehicle)
+DefOffset(OFFSET_HALO1_PV_NAMED_OBJECTS, 0x2D9CDE8) // int*: the object behind each of the scenario's object names, -1: none
 DefOffset(OFFSET_HALO1_PV_TAG_DATA, 0x2D9CE10) // char* - a block in a tag is at this + its address - the next
 DefOffset(OFFSET_HALO1_PV_TAG_DATA_ADDRESS, 0x2EA3410) // int64
 DefOffset(OFFSET_HALO1_PV_GAME_ENGINE, 0x2E9F820) // the multiplayer game engine*, null in a campaign
@@ -149,6 +153,9 @@ DefOffset(OFFSET_HALO1_PF_MATCHMAKE, 0x65F70) // void (a1, a2) - engine matchmak
 DefOffset(OFFSET_HALO1_PF_SCRIPT_EVENT_ID, 0x5DAE0) // int (context, name) - looks up a script event id
 DefOffset(OFFSET_HALO1_PF_SCRIPT_EVENT_FIRE, 0x189120) // int64_t (context, id, args*) - fires a script event
 DefOffset(OFFSET_HALO1_PF_COOP_MESSAGE, 0x554B0) // void (self, a2, int message id, a4, a5) - receives the partner's messages
+DefOffset(OFFSET_HALO1_PF_COOP_LOST_MACHINE, 0x55C40) // char () - the session's callback for every lost connection: ends the mission
+DefOffset(OFFSET_HALO1_PF_COOP_PARTNER_THERE, 0x55E70) // bool () - host: the partner is connected; without it no tick is recorded
+DefOffset(OFFSET_HALO1_PF_COOP_HOST_SEND, 0x55F60) // char (a1) - host, once per frame: sets the flow byte, sends the queue to the partner
 DefOffset(OFFSET_HALO1_PV_COOP_CLIENT_QUEUE, 0x1BA39D8) // tick queue data*; int count at +8
 DefOffset(OFFSET_HALO1_PV_COOP_HOST_QUEUE, 0x1BA39E8) // host's outgoing lockstep tick queue
 DefOffset(OFFSET_HALO1_PV_COOP_TICKS, 0x1BA39F8) // int: ticks received
@@ -164,6 +171,9 @@ DefOffset(OFFSET_HALO1_PV_COOP_OWNED_PLAYER, 0x1B7B4AC) // int32_t: local-player
 DefOffset(OFFSET_HALO1_PV_COOP_GAME_OPTIONS, 0x2B406C0) // MCC's launch options: int game mode at +12 (1 = campaign), int machine count at +232
 DefOffset(OFFSET_HALO1_PV_COOP_READY, 0x2B2101B) // byte: host: client 1 has loaded the mission; client: this machine has
 DefOffset(OFFSET_HALO1_PV_COOP_FLOW, 0x2E3B468) // byte: 0 = the host runs no ticks this frame, because client 1 is too far behind
+DefOffset(OFFSET_HALO1_PV_COOP_SENT, 0x2E3B45C) // byte: the function that sets it ran in this frame
+DefOffset(OFFSET_HALO1_PV_COOP_PARTNER_SKIP, 0x1BA3A38) // byte: host: client 1 pressed "skip cutscene" in its last message
 DefOffset(OFFSET_HALO1_PV_COOP_QUIT, 0x2E3B824) // byte: leave the mission (set by the pause menu and by the partner's quit event)
+DefOffset(OFFSET_HALO1_PV_COOP_QUIT_EVENT, 0x1B7AA5C) // byte: 1 = leaving through the above tells the other machines, which then leave too
 DefOffset(OFFSET_HALO1_PV_GAME_TIME, 0x2E9FD68) // game time globals*; int tick at +12
 DefOffset(OFFSET_HALO1_PV_RANDOM_SEED, 0x2EA74F8) // uint32_t: simulation random seed

@@ -1177,21 +1177,22 @@ static void TestShouldWait() {
     CHECK(!host.ShouldWait(stall_start + Link::kMaxWaitMs + 200));
     CHECK(host.peer(2).follows);
 
-    // A second stall gets its full kMaxWaitMs.
+    // A second stall gets its full kMaxWaitMs while the peer keeps talking.
     uint64_t stall2_start = 40000;
     push_to(cur_end + 80);
     send_ack(104, cur_end - 10, Link::kAckReady, 0, stall2_start);
     CHECK(host.ShouldWait(stall2_start));
+    send_ack(105, cur_end - 10, Link::kAckReady, 0, stall2_start + Link::kWaitSilentMs);
     CHECK(host.ShouldWait(stall2_start + Link::kMaxWaitMs - 1));
     CHECK(!host.ShouldWait(stall2_start + Link::kMaxWaitMs));
     CHECK(!host.peer(2).follows);
     CHECK(!host.peer(2).waiting);
 
     // A peer that is not ready clears follows/waiting even while another peer is checked.
-    send_ack(105, host.end(), Link::kAckReady, 0, 60000);
+    send_ack(106, host.end(), Link::kAckReady, 0, 60000);
     CHECK(!host.ShouldWait(60000));
     CHECK(host.peer(2).follows);
-    send_ack(106, host.end(), 0, 0, 60100);
+    send_ack(107, host.end(), 0, 0, 60100);
     CHECK(!host.ShouldWait(60100));
     CHECK(!host.peer(2).follows);
     CHECK(!host.peer(2).waiting);
@@ -1283,24 +1284,181 @@ static void TestLeaving() {
     }
 }
 
-static void TestVersion2RefusedAndSizes() {
+static void TestVersion3RefusedAndSizes() {
     static_assert(sizeof(Link::Tick) == 208, "Tick must stay 208 bytes");
     static_assert(sizeof(Link::Input) == 52, "Input must stay 52 bytes");
     static_assert(sizeof(Link::Ack) == 24, "Ack must stay 24 bytes");
     static_assert(sizeof(Link::Header) == 16, "Header must stay 16 bytes");
-    static_assert(Link::kVersion == 3, "kVersion must be 3");
+    static_assert(Link::kVersion == 4, "kVersion must be 4");
 
     Link::Host host;
-    Link::Ack v2_ack{Link::kMagic, 2, Link::kKindAck, 1, 3, 0x11223344u, 1, 1, 0, 0, 0};
-    CHECK(!host.OnAck(10, &v2_ack, sizeof(v2_ack), 3, 100));
+    Link::Ack v3_ack{Link::kMagic, 3, Link::kKindAck, 1, 3, 0x11223344u, 1, 1, 0, 0, 0};
+    CHECK(!host.OnAck(10, &v3_ack, sizeof(v3_ack), 3, 100));
     CHECK(!host.peer(1).connected);
 
     Link::Client client;
     client.Reset(0x11223344u, 1);
-    Link::Header v2_hdr{Link::kMagic, 2, Link::kKindTicks, 0, Link::kTicksStarted, 0x11223344u, 1};
-    CHECK(!client.OnTicks(&v2_hdr, sizeof(v2_hdr), 100));
+    Link::Header v3_hdr{Link::kMagic, 3, Link::kKindTicks, 0, Link::kTicksStarted, 0x11223344u, 1};
+    CHECK(!client.OnTicks(&v3_hdr, sizeof(v3_hdr), 100));
     CHECK(!client.started());
     CHECK(client.heard() == 0);
+}
+
+static void TestAdvanceStallAndHealthyVsSilent() {
+    Link::Host host;
+    constexpr uint8_t kCount = 3;
+    constexpr uint64_t kPeerId = 0x8001;
+
+    // First Advance after Reset only stores the clock.
+    host.Advance(1000);
+    auto ack = BuildAck(1, kCount, 0x55550001u, 1, 1, {}, Link::kAckReady, 0);
+    CHECK(host.OnAck(kPeerId, ack.data(), ack.size(), kCount, 1000));
+    CHECK(host.Here(1, 1000));
+
+    // A 12 s host stall shifts heard forward so the healthy peer stays Here.
+    host.Advance(13000);
+    CHECK(host.Here(1, 13000));
+    CHECK(host.peer(1).heard == 13000 - Link::kStallMs);
+    CHECK(host.peer(1).progress == 13000 - Link::kStallMs);
+
+    // Without a stall (steps <= kStallMs), a silent peer is not revived.
+    for (uint64_t t = 14000; t <= 22000; t += 1000)
+        host.Advance(t);
+    CHECK(host.Here(1, 22000));
+    host.Advance(22001);
+    CHECK(!host.Here(1, 22001));
+
+    // A host that is slow all the time still gives up on a silent peer.
+    host.Reset();
+    CHECK(host.OnAck(kPeerId, ack.data(), ack.size(), kCount, 1000));
+    uint64_t slow = 1000;
+    for (int i = 0; i < 12; ++i)
+        host.Advance(slow += 1100);
+    CHECK(!host.Here(1, slow));
+
+    // Reset clears the stored clock so the next Advance does not shift a newly connected peer.
+    host.Reset();
+    auto ack2 = BuildAck(1, kCount, 0x55550002u, 1, 1, {}, Link::kAckReady, 0);
+    CHECK(host.OnAck(kPeerId, ack2.data(), ack2.size(), kCount, 50000));
+    host.Advance(62000);
+    CHECK(host.peer(1).heard == 50000);
+}
+
+static void TestHereAndSilent() {
+    Link::Host host;
+    constexpr uint8_t kCount = 3;
+
+    // Never-connected client is not Here and does not make the host Silent.
+    CHECK(!host.Here(1, 0));
+    CHECK(!host.Here(-1, 0));
+    CHECK(!host.Here(Link::kMaxClients, 0));
+    CHECK(!host.Silent(0));
+
+    auto ack = BuildAck(1, kCount, 0x66660001u, 1, 1, {});
+    CHECK(host.OnAck(10, ack.data(), ack.size(), kCount, 1000));
+
+    CHECK(!host.Silent(1000 + Link::kWaitSilentMs - 1));
+    CHECK(host.Silent(1000 + Link::kWaitSilentMs));
+
+    CHECK(host.Here(1, 1000 + Link::kPeerTimeoutMs));
+    CHECK(!host.Here(1, 1000 + Link::kPeerTimeoutMs + 1));
+}
+
+static void TestQuietAndRest() {
+    Link::Host host;
+    constexpr uint8_t kCount = 3;
+
+    // No slot -> Quiet is false.
+    CHECK(!host.Quiet(1, 5000));
+    CHECK(!host.Quiet(-1, 5000));
+    CHECK(!host.Quiet(Link::kMaxPlayers, 5000));
+
+    Link::Input p1{};
+    p1.player = 1;
+    FillAction(p1.action, 1, 7);
+    auto ack = BuildAck(1, kCount, 0x77770001u, 1, 1, {p1});
+    CHECK(host.OnAck(10, ack.data(), ack.size(), kCount, 1000));
+
+    CHECK(!host.Quiet(1, 1000 + Link::kQuietMs));
+    CHECK(host.Quiet(1, 1000 + Link::kQuietMs + 1));
+
+    // Rest zeroes +0 (u32), +12/+16 (floats), +20 (float), +30 (u16) and keeps all other bytes.
+    uint8_t buf[Link::kActionSize];
+    for (size_t i = 0; i < sizeof(buf); ++i)
+        buf[i] = static_cast<uint8_t>(0xA0 + i);
+    uint8_t expected[Link::kActionSize];
+    std::memcpy(expected, buf, sizeof(buf));
+    std::memset(expected + 0, 0, 4);
+    std::memset(expected + 12, 0, 8);
+    std::memset(expected + 20, 0, 4);
+    std::memset(expected + 30, 0, 2);
+
+    Link::Rest(buf);
+    CHECK(std::memcmp(buf, expected, sizeof(buf)) == 0);
+}
+
+static void TestShouldWaitStopsAtWaitSilentMs() {
+    Link::Host host;
+    constexpr uint8_t kCount = 3;
+    constexpr uint64_t kPeerId = 0x8002;
+
+    for (int i = 1; i <= 100; ++i)
+        CHECK(host.Push(MakeTick(i)));
+
+    auto ack = BuildAck(2, kCount, 0x88880001u, 80, 1, {}, Link::kAckReady, 0);
+    CHECK(host.OnAck(kPeerId, ack.data(), ack.size(), kCount, 1000));
+    CHECK(!host.ShouldWait(1000));
+    CHECK(host.peer(2).follows);
+
+    // Push past kMaxBehind so the host waits.
+    for (int i = 101; i <= 150; ++i)
+        CHECK(host.Push(MakeTick(i)));
+    CHECK(host.ShouldWait(1000 + Link::kWaitSilentMs));
+    CHECK(host.peer(2).waiting);
+
+    // Silent for more than kWaitSilentMs: stop waiting and stop following.
+    CHECK(!host.ShouldWait(1000 + Link::kWaitSilentMs + 1));
+    CHECK(!host.peer(2).follows);
+    CHECK(!host.peer(2).waiting);
+
+    // Catches up later: follows again.
+    auto caught = BuildAck(2, kCount, 0x88880001u, host.end() - 10, 2, {}, Link::kAckReady, 0);
+    CHECK(host.OnAck(kPeerId, caught.data(), caught.size(), kCount, 20000));
+    CHECK(!host.ShouldWait(20000));
+    CHECK(host.peer(2).follows);
+}
+
+static void TestGoneMaskRoundTrip() {
+    constexpr uint64_t kClientId = 0x9002;
+    constexpr int kCount = 3;
+
+    Link::Host host;
+    Link::Client client;
+    client.Reset(0x99990001u, 1);
+
+    // Tick 1: gone bits only (no extra action bits).
+    Link::Tick t1 = MakeTick(1);
+    t1.mask = (1u << Link::kGoneShift) | (1u << (Link::kGoneShift + 2));
+    // Tick 2: extra bit + gone bit together.
+    Link::Tick t2 = MakeTick(2);
+    t2.mask = 4u | (1u << (Link::kGoneShift + 1));
+    CHECK(host.Push(t1));
+    CHECK(host.Push(t2));
+
+    client.Service(0, 2, kCount, true, [&](const void* data, int size) {
+        CHECK(host.OnAck(kClientId, data, size, kCount, 0));
+    });
+    host.Service(0, true, false, [&](uint64_t, const void* data, int size) {
+        CHECK(client.OnTicks(data, static_cast<size_t>(size), 0));
+    });
+
+    Link::Tick got1{}, got2{};
+    CHECK(client.Pop(got1));
+    CHECK(client.Pop(got2));
+    CHECK(got1.mask == t1.mask);
+    CHECK(got2.mask == t2.mask);
+    CHECK(std::memcmp(&got1, &t1, sizeof(Link::Tick)) == 0);
+    CHECK(std::memcmp(&got2, &t2, sizeof(Link::Tick)) == 0);
 }
 
 int main() {
@@ -1321,7 +1479,12 @@ int main() {
     TestReadyCountTimeoutAndReconnect();
     TestShouldWait();
     TestLeaving();
-    TestVersion2RefusedAndSizes();
+    TestVersion3RefusedAndSizes();
+    TestAdvanceStallAndHealthyVsSilent();
+    TestHereAndSilent();
+    TestQuietAndRest();
+    TestShouldWaitStopsAtWaitSilentMs();
+    TestGoneMaskRoundTrip();
     std::printf("tick link: all checks passed\n");
     return 0;
 }
