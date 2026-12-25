@@ -133,7 +133,8 @@ namespace MCC::Online::TickLink {
             return true;
         }
 
-        bool OnAck(uint64_t from, const void* data, size_t size, int count, uint64_t now) {
+        bool OnAck(uint64_t from, const void* data, size_t size, int count, uint64_t now,
+                   uint32_t allowed = 0xE) {
             if (!data || size < sizeof(Ack))
                 return false;
 
@@ -155,7 +156,8 @@ namespace MCC::Online::TickLink {
                 std::memcpy(&list[i], bytes + sizeof(Ack) + static_cast<size_t>(i) * sizeof(Input),
                             sizeof(Input));
                 if (list[i].player == 0 || list[i].player >= count ||
-                    list[i].player >= kMaxPlayers)
+                    list[i].player >= kMaxPlayers ||
+                    (allowed & (1u << list[i].player)) == 0)
                     return false;
             }
 

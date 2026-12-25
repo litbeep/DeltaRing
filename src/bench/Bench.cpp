@@ -21,12 +21,15 @@
 #include <vector>
 
 #include "MinHook.h"
+#include "input/Input.h"
 #include "log/Log.h"
 #include "mcc/mcc.h"
+#include "mcc/CDeviceManager.h"
 #include "mcc/CGameEngine.h"
 #include "mcc/module/entry/halo1/halo1.h"
 #include "mcc/online/Halo1PlayerProbe.h"
 #include "mcc/online/Online.h"
+#include "mcc/settings/MenuSettings.h"
 
 #pragma comment(lib, "Ws2_32.lib")
 #pragma comment(lib, "Ole32.lib")
@@ -123,10 +126,14 @@ namespace AlphaRing::Bench {
         std::shared_ptr<PendingCmd> g_pendingCmd;
 
         std::mutex g_padMutex;
-        XINPUT_GAMEPAD g_padState = {};
-        DWORD g_padPacket = 1;
-        ULONGLONG g_padUntilTick = 0;
-        bool g_padHeld = false;
+        struct Pad {
+            XINPUT_GAMEPAD state = {};
+            DWORD packet = 1;
+            ULONGLONG until = 0;
+            bool held = false;
+        };
+        Pad g_pads[4];
+        int g_padCount = 1; // connected ones: one per local player (split)
 
         static bool AsciiEqI(const char* a, const char* b) {
             while (*a && *b) {
@@ -612,7 +619,7 @@ namespace AlphaRing::Bench {
 
         static std::string HandlePad(const std::vector<std::string>& args) {
             XINPUT_GAMEPAD pad = {};
-            int64_t ms = 100;
+            int64_t ms = 100, user = 0;
 
             for (size_t i = 1; i < args.size(); ++i) {
                 const auto& tok = args[i];
@@ -635,7 +642,8 @@ namespace AlphaRing::Bench {
                 } else {
                     int64_t n = 0;
                     if (!ParseI64(val, &n)) continue;
-                    if (AsciiEqI(key.c_str(), "ms")) ms = Clamp(n, 0, 10000);
+                    if (AsciiEqI(key.c_str(), "user")) user = n;
+                    else if (AsciiEqI(key.c_str(), "ms")) ms = Clamp(n, 0, 10000);
                     else if (AsciiEqI(key.c_str(), "lx")) pad.sThumbLX = static_cast<SHORT>(Clamp(n, -32767, 32767));
                     else if (AsciiEqI(key.c_str(), "ly")) pad.sThumbLY = static_cast<SHORT>(Clamp(n, -32767, 32767));
                     else if (AsciiEqI(key.c_str(), "rx")) pad.sThumbRX = static_cast<SHORT>(Clamp(n, -32767, 32767));
@@ -647,10 +655,11 @@ namespace AlphaRing::Bench {
 
             {
                 std::lock_guard<std::mutex> lock(g_padMutex);
-                g_padState = pad;
-                g_padUntilTick = GetTickCount64() + static_cast<ULONGLONG>(ms);
-                g_padHeld = true;
-                ++g_padPacket;
+                if (user < 0 || user >= g_padCount) return "{\"ok\":false,\"error\":\"no_such_pad\"}";
+                g_pads[user].state = pad;
+                g_pads[user].until = GetTickCount64() + static_cast<ULONGLONG>(ms);
+                g_pads[user].held = true;
+                ++g_pads[user].packet;
             }
             return "{\"ok\":true}";
         }
@@ -667,6 +676,38 @@ namespace AlphaRing::Bench {
                     return "{\"ok\":false,\"error\":\"refused\"}";
             }
             return "{\"ok\":true,\"count\":" + std::to_string(MCC::Online::Halo1Override()) + "}";
+        }
+
+        // split [count=N] : local players on this copy, each with a virtual pad of its own, as the Splitscreen window sets them.
+        static std::string HandleSplit(const std::vector<std::string>& args) {
+            std::lock_guard<std::recursive_mutex> settings(AlphaRing::MenuSettings::Mutex());
+            auto& state = AlphaRing::MenuSettings::State();
+            if (args.size() > 1) {
+                int64_t count = 0;
+                if (args.size() != 2 || args[1].rfind("count=", 0) != 0 || !ParseI64(args[1].substr(6), &count) || count < 1 || count > 4)
+                    return "{\"ok\":false,\"error\":\"bad_argument\"}";
+                if (MCC::IsInGame()) return "{\"ok\":false,\"error\":\"in_game\"}";
+                {
+                    std::lock_guard<std::mutex> lock(g_padMutex);
+                    g_padCount = static_cast<int>(count);
+                }
+                state.playerCount = static_cast<int>(count);
+                state.useKM = false;
+                for (int i = 0; i < 4; ++i) {
+                    state.controllerIndex[i] = i;
+                    AlphaRing::MenuSettings::ApplyPlayerControls(i);
+                }
+                AlphaRing::MenuSettings::ApplySplitscreen(true);
+                AlphaRing::Input::RequestPadRescan();
+                // MCC makes its input devices when Windows announces a controller, which never happens here: its own routine for that.
+                auto* devices = DeviceManager();
+                for (int i = 0; devices && i < count; ++i)
+                    if (!devices->p_input_device[i]) devices->table->add_new_device(devices, i);
+            }
+            int pads = 0;
+            for (int i = 0; DeviceManager() && i < 4; ++i)
+                if (DeviceManager()->p_input_device[i]) pads |= 1 << i;
+            return "{\"ok\":true,\"count\":" + std::to_string(state.playerCount) + ",\"pads\":" + std::to_string(pads) + "}";
         }
 
         // engine exit|restart|checkpoint : what the pause menu offers. The menu itself does not open on the hidden desktop.
@@ -700,7 +741,10 @@ namespace AlphaRing::Bench {
             std::string json = "{\"ok\":true,\"loaded\":true,\"tick\":" + std::to_string(tick) +
                 ",\"count\":" + std::to_string(count) + ",\"role\":" + std::to_string(role) +
                 ",\"players\":" + std::to_string(snap.players) + ",\"bipeds\":" + std::to_string(snap.player_bipeds) +
-                ",\"locals\":" + std::to_string(snap.locals) + ",\"pos\":[";
+                ",\"locals\":" + std::to_string(snap.locals) + ",\"owned\":[";
+            for (int i = 0; i < 4; ++i) // the player number behind each local slot
+                json += (i ? "," : "") + std::to_string(snap.local_players[i] == -1 ? -1 : snap.local_players[i] & 0xFFFF);
+            json += "],\"pos\":[";
             for (unsigned i = 0; i < 4; ++i) {
                 float p[3] = {};
                 char text[96] = "null";
@@ -720,10 +764,11 @@ namespace AlphaRing::Bench {
             char text[512];
             std::snprintf(text, sizeof(text),
                           ",\"client\":%d,\"partner\":%d,\"ticks\":%d,\"next\":%d,\"queue\":%d,\"hostid\":\"%llx\""
-                          ",\"link\":{\"active\":%s,\"started\":%s,\"end\":%d,\"next\":%d,\"waiting\":%d,\"desync\":%d,\"players\":%d,\"ready\":%d}}",
+                          ",\"link\":{\"active\":%s,\"started\":%s,\"end\":%d,\"next\":%d,\"waiting\":%d,\"desync\":%d,\"players\":%d,\"ready\":%d,\"machines\":%d,\"locals\":%d}}",
                           link.client, partner, ticks, next, queue, static_cast<unsigned long long>(host_id),
                           link.active ? "true" : "false", link.started ? "true" : "false",
-                          link.end, link.next, link.waiting, link.desync_tick, link.players, link.ready);
+                          link.end, link.next, link.waiting, link.desync_tick, link.players, link.ready,
+                          link.machines, link.locals);
             FreeLibrary(module);
             return json + text;
         }
@@ -737,6 +782,7 @@ namespace AlphaRing::Bench {
             if (args[0] == "join") return HandleJoin(args);
             if (args[0] == "pad") return HandlePad(args);
             if (args[0] == "coop") return HandleCoop(args);
+            if (args[0] == "split") return HandleSplit(args);
             if (args[0] == "h1") return HandleHalo1();
             if (args[0] == "engine") return HandleEngine(args);
             return "{\"ok\":false,\"error\":\"unknown_command\"}";
@@ -1004,16 +1050,18 @@ namespace AlphaRing::Bench {
     }
 
     DWORD WINAPI GetPadState(DWORD user, XINPUT_STATE* state) noexcept {
-        if (!g_enabled || !state || user != 0) return ERROR_DEVICE_NOT_CONNECTED;
+        if (!g_enabled || !state) return ERROR_DEVICE_NOT_CONNECTED;
+        std::lock_guard<std::mutex> lock(g_padMutex);
+        if (user >= static_cast<DWORD>(g_padCount)) return ERROR_DEVICE_NOT_CONNECTED;
         ZeroMemory(state, sizeof(*state));
 
-        std::lock_guard<std::mutex> lock(g_padMutex);
-        if (g_padHeld && GetTickCount64() >= g_padUntilTick) {
-            g_padHeld = false;
-            ++g_padPacket; // the release is a new state too
+        Pad& pad = g_pads[user];
+        if (pad.held && GetTickCount64() >= pad.until) {
+            pad.held = false;
+            ++pad.packet; // the release is a new state too
         }
-        state->dwPacketNumber = g_padPacket;
-        if (g_padHeld) state->Gamepad = g_padState;
+        state->dwPacketNumber = pad.packet;
+        if (pad.held) state->Gamepad = pad.state;
         return ERROR_SUCCESS;
     }
 }

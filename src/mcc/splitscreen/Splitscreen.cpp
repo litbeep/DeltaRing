@@ -51,6 +51,9 @@ namespace MCC::Splitscreen {
     }
 
     static std::atomic<int> s_anniversary_quad_game{-1}; // the Halo CE / Halo 2 game whose mission started with it
+    static std::atomic<bool> s_online_mission{false};
+
+    void SetOnlineMission(bool on) { s_online_mission.store(on, std::memory_order_release); }
 
     bool AnniversaryQuadChosen() { return AlphaRing::SplitscreenConfigStore::GetAnniversaryQuad(); }
     void ChooseAnniversaryQuad(bool on) { AlphaRing::SplitscreenConfigStore::SetAnniversaryQuad(on); }
@@ -71,6 +74,7 @@ namespace MCC::Splitscreen {
         auto p_setting = AlphaRing::Global::MCC::Splitscreen();
 
         bool split = p_setting->b_override && game_options != nullptr; // AlphaRing's split screen sets this mission up
+        bool online_h1 = (game == CGameGlobal::Halo1 && s_online_mission.load(std::memory_order_acquire));
         // A hot-join mission can have any number of players: it's set up as one for four, and side by side for when
         // two or three are in.
         bool hot_join = split && HotJoinReserves(game);
@@ -79,7 +83,7 @@ namespace MCC::Splitscreen {
         LeftRight::StartClassicMission(game, left_right);
         // Chosen, the 3-4 player mode is set up for the whole mission, whichever graphics it starts in: Back
         // switches Halo CE and Halo 2 to Anniversary in the middle of one, side by side included.
-        bool quad = split && AnniversaryQuadChosen() && AnniversaryQuadAvailable(game);
+        bool quad = split && !online_h1 && AnniversaryQuadChosen() && AnniversaryQuadAvailable(game);
         s_anniversary_quad_game = quad ? game : -1;
         if (!split) return;
         if (p_setting->player_count <= 2 && !hot_join && !left_right) return;
@@ -120,6 +124,8 @@ namespace MCC::Splitscreen {
     // the ones who haven't joined (module/entry/halo1/hotjoin.cpp, halo2/hotjoin.cpp), where this build has all the
     // module's addresses; the module notes whether the running mission started so (Active).
     bool HotJoinReserves(int game) {
+        if (game == CGameGlobal::Halo1 && s_online_mission.load(std::memory_order_acquire))
+            return false;
         return HotJoinOn() && (game == CGameGlobal::Halo1 ? Halo1::Entry::HotJoin::Available()
                              : game == CGameGlobal::Halo2 && Halo2::Entry::HotJoin::Available());
     }

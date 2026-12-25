@@ -19,10 +19,11 @@ so the loop is: `scratch\build.cmd` (builds and runs the tests), `down`, `up`. L
 `src/bench/Bench.cpp` listens on 127.0.0.1:47700+N, one text command per line, one JSON line back. Commands run on the game thread.
 - `state`: own id, network mode, squad session and members, LAN players, whether in a mission.
 - `lan`: switch to LAN mode. `join xuid=<id>`: join a player from the LAN list.
-- `pad buttons=A ms=120 lx= ly= rx= ry= lt= rt=`: virtual controller.
+- `pad buttons=A ms=120 lx= ly= rx= ry= lt= rt=`: virtual controller. `user=1` is the second player's.
+- `split count=2`: two players on this copy in split-screen, each with a virtual controller (1 = back to one). At the menus only.
 - `coop count=3`: overrides the Halo 1 player count, which is automatic otherwise (0 = automatic, 2 = leave the game alone, 3 or 4 = that many). Set it on every copy before the mission; without arguments it shows it.
 - `h1`: what Halo 1's simulation holds: tick, players, bodies, positions, engine client number, tick queue, and the mod's tick channel (`link`).
-- `engine exit|restart|checkpoint`: what the pause menu offers. The menu itself does not open on the hidden desktop.
+- `engine exit|restart|checkpoint`: what the pause menu offers. The menu itself does not open on the hidden desktop. Send `exit` only in a mission: from the menu it is kept and breaks the next one.
 
 `drive.py` plays a list of steps. First Halo 1 mission on Easy, from the main menu:
 `uv run --no-project python scratch\bench\drive.py 0:A wait=2 0:DOWN 0:A wait=2 0:A wait=2 0:A ingame=25`
@@ -37,6 +38,7 @@ The mission list opens on the mission played last, so go `LEFT` nine times first
 random seed and all player positions of the copies every 150 ticks. Equal lines mean equal worlds. It also prints how far each player walked: with `move=` on one copy only, only that player should. From `scratch\bench`:
 ```
 uv run --no-project python h1coop.py mission=7 seconds=75 ticks=1600 move=0,1,2   # 3 copies, all walking and shooting
+uv run --no-project python h1coop.py mission=7 seconds=80 ticks=1650 locals=0:2 move=0,0.1,1   # 2 copies, 3 players: two on copy 0 (0.1 is its second)
 uv run --no-project python h1coop.py stock mission=7                              # plain two-player co-op with 2 copies
 uv run --no-project python h1coop.py again mission=2                              # second mission in the same session, after `send 0 "engine exit"`
 ```

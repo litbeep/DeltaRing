@@ -3,7 +3,8 @@
 Addresses are for MCC 1.3528.0.0. "Read" means read in the shipping binary, "measured" means seen on the [test bench](TEST_BENCH.md) or in logs.
 Names of Halo 1 functions come from the symbols of the 2011 Xbox 360 Anniversary build.
 
-**State:** in Halo CE three machines play one mission together, without any setting: they start at the same moment, all three controllers work, all three simulate the same world, and they leave together. Halo 2 is not working with 3 yet.
+**State:** in Halo CE three machines play one mission together, without any setting: they start at the same moment, all three controllers work, all three simulate the same world, and they leave together.
+Split-screen and online work together: two machines, one of them (either one) with two players on a shared screen, play with three. Halo 2 is not working with 3 yet.
 Everything was tested on one PC with hidden copies, never over the internet.
 
 ## How Halo CE co-op works (read)
@@ -22,22 +23,33 @@ It is lockstep: machines exchange only inputs ("ticks", 30 per second), and ever
 - The host waits up to 20 s at the start for the client-ready byte `0x2B2101B` (`0xAB07D8`), and pauses when its partner is 64 ticks behind.
 - `0x67AB0` sets a co-op game up. It takes the last other machine in the session as the partner and hard-codes 2 players (`0x1B7B910`). Which client that is depends on who connects first.
 - MCC's launch options are copied to `0x2B406C0` (in `0x939D0`, before the game's threads start): game mode at `+12` (1 = campaign), machine ids at `+96`, machine count at `+232`, players (32 bytes each: Xbox id, machine id, number)
-  at `+240`, player count at `+752`. Every machine gets the same list, about 2 s before `0x67AB0` runs (measured).
+  at `+240`, player count at `+752`. Own machine id at `+88`, host's at `+760` (0 on the host); these are the ids `network_send` takes. A second local player is not in these lists (measured).
+  Every machine gets the same list, about 2 s before `0x67AB0` runs (measured).
 - The host's flow control: `0x55F60` sets the byte `0x2E3B468` once per frame, and with 0 the next `0x56770` lets no tick run.
 - Leaving: the byte `0x2E3B824` starts the normal exit. The pause menu sets it, and on the partner the script does (`0x67AA0`) when the event `h1a2_coop_i_wanna_quit` arrives.
+- `0xAC3484` creates the players: `0xACF984(a1, a2, local slot, a4)` once per player number. The local slot is a free one for the owned player (`0x1B7B4AC`) and -1 for the others. Any player given a free slot is local: the
+  local player count (players globals `+0xB4`) goes up, and the number of views, the HUDs and the controllers follow it. It runs on the same thread as the network transport (`0x20E3B0`, measured).
+- `0xC85DC8` puts the action of local slot N into action slot N with its mask bit, on every machine, before `0xAB1324` runs.
 - `0x2EA74F8` is the simulation's random seed. If two machines have the same seed at the same tick, their worlds match.
 
 ## What the mod does
 
 `src/mcc/online/TickLink.h` is the protocol: unreliable packets on MCC network channel 1102, the client confirms the next tick it needs and sends its input along, the host repeats what is unconfirmed. No engine code, tested by
 `tests/tick_link_test.cpp`. `src/mcc/module/entry/halo1/online.cpp` is the engine side, `src/mcc/online/Online.cpp` holds the setting and the lobby limits.
+`src/mcc/online/Roster.h` is how the machines agree on the number of players (`tests/roster_test.cpp`).
 
 - **Lobby:** the campaign's player limits (database behind `0x4000C40`) and the group check at MCC `0x513844` go from 2 to 4.
-- **Player count and owner:** after setup and before the players are created, the count is raised and each machine owns the player with its client number.
-  The count is the number of machines in MCC's launch options, one player each. With 2 or fewer, outside the campaign and offline the game is left alone.
+- **Player count:** each client reports how many play on it (the split-screen player count) to the host as soon as the launch options are there, on the same channel. When all have reported, the host proposes a table, and commits it
+  when every client has confirmed it. Only the host commits, once per load. Takes about 0.3 s on the bench, 2 s before the players are created. Four players at most; more are left out in machine order.
+  With a total of 2, outside the campaign and offline the game is left alone.
+- **When the table is late:** the host waits up to 5 s at player creation, if anyone may have a second player or a client has spoken, and then commits one player per machine. A client that has heard the host waits up to 15 s and then
+  leaves the mission, because playing with another count than the host would only drift apart. A client that never heard the host plays without its second player.
+- **Player numbers and owner:** a machine's first player has its engine client number, as in the stock game. Second players ("guests" in the code) get the numbers after those, in machine order, and are created with a local slot.
+- **Split screen:** the engine's online setup turns the renderer's split screen off (`0x2E3B821`); the mod turns it on again when this machine has a guest. Hot join and the 3-4 player Anniversary mode stay off online: both count
+  players on this screen from the total player count (`0x1B7B910`).
 - **Input:** every client sends a list of (player number, 48-byte action) with each confirmation. A sequence number keeps an overtaken packet from bringing back an old action. The list has one entry
-  per machine today; it is a list so that split-screen players can be added.
-- **Host:** puts each action into the slot of its player number after `0xAB1324`, records every tick with the slots of players 2 and 3 attached, and sends it to each client. All ticks are kept (22 MB per hour), so a machine
+  per player on that machine; the host refuses numbers that are not that machine's.
+- **Host:** moves its own guest's action from the local slot to the slot of its player number, puts each client's action into the slot of its player number after `0xAB1324`, records every tick with the slots of players 2 and 3 attached, and sends it to each client. All ticks are kept (22 MB per hour), so a machine
   can join late.
 - **Clients (all of them):** get ticks fed into the engine's own queue before `0x56770`, at most 30 per frame. The queue's records have no room for players 2 and 3, so their actions wait in a list by tick index until `0x57100` takes that
   tick. The host's own tick messages hold two players only and are dropped (`0x554B0`, message id at `0x1B7AA68`).

@@ -1,11 +1,15 @@
 #include "halo1.h"
 
 #include "common.h"
+#include "global/Global.h"
 #include "mcc/CGameManager.h"
 #include "mcc/online/Halo1PlayerProbe.h"
 #include "mcc/online/Online.h"
+#include "mcc/online/Roster.h"
 #include "mcc/online/TickLink.h"
+#include "mcc/splitscreen/Splitscreen.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
@@ -38,8 +42,14 @@ namespace Halo1::Entry::Online {
                  OFFSET_HALO1_PV_COOP_QUIT,
                  OFFSET_HALO1_PV_PLAYER_COUNT,
                  OFFSET_HALO1_PV_GAME_TIME,
-                 OFFSET_HALO1_PV_RANDOM_SEED);
+                 OFFSET_HALO1_PV_RANDOM_SEED,
+                 OFFSET_HALO1_PF_CREATE_PLAYER,
+                 OFFSET_HALO1_PF_LOCAL_INPUT,
+                 OFFSET_HALO1_PV_SABER_SPLIT,
+                 OFFSET_HALO1_PV_SABER_SPLIT_STATE,
+                 OFFSET_HALO1_PF_SABER_SET_SPLIT);
 
+    namespace Roster = MCC::Online::Roster;
     namespace TickLink = MCC::Online::TickLink;
     namespace Halo1Probe = MCC::Online::Halo1Probe;
 
@@ -52,6 +62,9 @@ namespace Halo1::Entry::Online {
         constexpr uint64_t kStartDelayMs = 1000;
         constexpr uint64_t kStartTimeoutMs = 20000; // the engine's own limit for client 1
         constexpr uint64_t kPauseLogMs = 250;
+        constexpr uint64_t kHostRosterWaitMs = 5000;
+        constexpr uint64_t kClientRosterWaitMs = 15000;
+        constexpr uint64_t kPumpStaleMs = 100;
 
         using EventIdFn = int(__fastcall*)(uintptr_t, const char*);
         using FireEventFn = int64_t(__fastcall*)(uintptr_t, int, void*);
@@ -72,14 +85,56 @@ namespace Halo1::Entry::Online {
         std::atomic<uint64_t> s_matchmake_done_ms{0};
         std::atomic<bool> s_start_fired{false};
 
+        // Published roster table, read lock-free from several threads.
+        std::atomic<int> s_roster_total{0};
+        std::atomic<int> s_roster_locals{1};
+        std::atomic<int> s_roster_guests[Roster::kMaxPlayers - 1]{-1, -1, -1};
+
+        std::atomic<DWORD> s_pump_thread_id{0};
+        std::atomic<uint64_t> s_pump_last_ms{0};
+        std::atomic<bool> s_logged_pump_tid{false};
+        std::atomic<bool> s_logged_create_tid{false};
+
+        thread_local bool t_in_create_players = false;
+        thread_local int t_create_player_index = 0;
+        thread_local int t_input_slot = 0;
+
         struct Extras {
             uint32_t mask = 0;
             uint8_t actions[2][48]{};
         };
 
+        struct RosterOptions {
+            uint64_t ids[Roster::kMaxMachines]{};
+            int machines = 0;
+            int self = -1;
+            int host = -1;
+        };
+
+        struct RosterStartSnap {
+            bool valid = false;
+            int machines = 0;
+            int self = -1;
+            int host = -1;
+            int locals = 1;
+        };
+
+        struct RosterCommitSnap {
+            bool valid = false;
+            int total = 0;
+            int machines = 0;
+            int locals = 1;
+            int guests[Roster::kMaxPlayers - 1]{-1, -1, -1};
+        };
+
+        // Lock order: s_service_mutex, then s_mutex.
+        std::mutex s_service_mutex;
         std::mutex s_mutex;
         uint64_t s_seen_gen = 0;
         uintptr_t s_seen_base = 0;
+        Roster::Agreement s_roster;
+        RosterOptions s_roster_opts;
+        bool s_logged_roster_commit = false;
         TickLink::Host s_host_link;
         TickLink::Client s_client_link;
         // Client: extras keyed by tick index for ticks sitting in the engine queue (no room in its 108-byte records).
@@ -116,9 +171,102 @@ namespace Halo1::Entry::Online {
                 : fallback;
         }
 
-        // How many players this mission has when the mod takes over, else 0. MCC gives every machine the same list of machines
-        // before the mission is set up. One player per machine, until split-screen works online too.
-        int Players(uintptr_t base) {
+        void ClearPublishedRoster() {
+            s_roster_total.store(0, std::memory_order_release);
+            s_roster_locals.store(1, std::memory_order_release);
+            for (auto& g : s_roster_guests)
+                g.store(-1, std::memory_order_release);
+        }
+
+        // Caller must hold s_mutex.
+        void PublishRosterLocked() {
+            if (!s_roster.Usable()) {
+                ClearPublishedRoster();
+                return;
+            }
+            for (int s = 1; s < Roster::kMaxPlayers; ++s)
+                s_roster_guests[s - 1].store(s_roster.Guest(s), std::memory_order_release);
+            s_roster_locals.store(s_roster.locals(), std::memory_order_release);
+            s_roster_total.store(s_roster.total(), std::memory_order_release);
+        }
+
+        int LocalGuest(int slot) {
+            if (slot < 1 || slot >= Roster::kMaxPlayers)
+                return -1;
+            return s_roster_guests[slot - 1].load(std::memory_order_acquire);
+        }
+
+        bool HasLocalGuests() {
+            return LocalGuest(1) >= 0;
+        }
+
+        int LocalPlayerCount() {
+            auto* setting = AlphaRing::Global::MCC::Splitscreen();
+            if (!setting || !setting->b_override)
+                return 1;
+            return std::clamp(MCC::Splitscreen::PlayerCount(), 1, Roster::kMaxPlayers);
+        }
+
+        bool ReadRosterOptions(uintptr_t base, RosterOptions& out) {
+            out = {};
+            if (!base || MCC::Online::Halo1Override() != 0)
+                return false;
+            uintptr_t opts = base + OFFSET_HALO1_PV_COOP_GAME_OPTIONS;
+            uint32_t mode = pre_read<uint32_t>(opts + 12, 0);
+            uint32_t count = pre_read<uint32_t>(opts + 232, 0);
+            if (mode != 1 || count < 2 || count > Roster::kMaxMachines)
+                return false;
+            uint64_t own_id = pre_read<uint64_t>(opts + 88, 0);
+            uint64_t host_id = pre_read<uint64_t>(opts + 760, 0);
+            if (own_id == 0)
+                return false;
+            out.machines = static_cast<int>(count);
+            for (int i = 0; i < out.machines; ++i) {
+                uint64_t id = pre_read<uint64_t>(opts + 96 + 8ull * static_cast<size_t>(i), 0);
+                if (id == 0)
+                    return false;
+                out.ids[i] = id;
+                if (id == own_id)
+                    out.self = i;
+                if (host_id != 0 && id == host_id)
+                    out.host = i;
+            }
+            if (host_id == 0)
+                out.host = out.self;
+            return out.self >= 0 && out.host >= 0;
+        }
+
+        bool SameRosterOptions(const RosterOptions& a, const RosterOptions& b) {
+            if (a.machines != b.machines || a.self != b.self || a.host != b.host)
+                return false;
+            for (int i = 0; i < a.machines; ++i) {
+                if (a.ids[i] != b.ids[i])
+                    return false;
+            }
+            return true;
+        }
+
+        RosterCommitSnap SnapshotCommitLocked() {
+            RosterCommitSnap snap{};
+            snap.valid = true;
+            snap.total = s_roster.total();
+            snap.machines = s_roster.machines();
+            snap.locals = s_roster.locals();
+            for (int s = 1; s < Roster::kMaxPlayers; ++s)
+                snap.guests[s - 1] = s_roster.Guest(s);
+            return snap;
+        }
+
+        void LogCommit(const RosterCommitSnap& snap) {
+            if (!snap.valid)
+                return;
+            LOG_INFO("[CR] roster committed total={} machines={} locals={} guests=[{},{},{}]",
+                     snap.total, snap.machines, snap.locals,
+                     snap.guests[0], snap.guests[1], snap.guests[2]);
+        }
+
+        // How many machines this campaign mission has (2..4), else 0.
+        int Machines(uintptr_t base) {
             if (!base)
                 return 0;
             int ov = MCC::Online::Halo1Override();
@@ -128,7 +276,23 @@ namespace Halo1::Entry::Online {
             if (mode != 1) // campaign
                 return 0;
             uint32_t machines = pre_read<uint32_t>(base + OFFSET_HALO1_PV_COOP_GAME_OPTIONS + 232, 0);
-            return (machines == 3 || machines == 4) ? static_cast<int>(machines) : 0;
+            return (machines >= 2 && machines <= Roster::kMaxMachines) ? static_cast<int>(machines) : 0;
+        }
+
+        // How many players this mission has when the mod takes over, else 0.
+        int Players(uintptr_t base) {
+            if (!base)
+                return 0;
+            int ov = MCC::Online::Halo1Override();
+            if (ov != 0)
+                return (ov == 2) ? 0 : ov;
+            int machines = Machines(base);
+            if (machines == 0)
+                return 0;
+            int total = s_roster_total.load(std::memory_order_acquire);
+            if (total != 0)
+                return (total >= 3) ? total : 0;
+            return (machines >= 3) ? machines : 0;
         }
 
         bool Active();
@@ -151,6 +315,10 @@ namespace Halo1::Entry::Online {
                 return;
             s_seen_gen = gen;
             s_seen_base = base;
+            s_roster.Clear();
+            s_roster_opts = {};
+            s_logged_roster_commit = false;
+            ClearPublishedRoster();
             s_host_link.Reset();
             s_nonce = MakeNonce();
             s_client_link.Reset(s_nonce, 1);
@@ -178,6 +346,22 @@ namespace Halo1::Entry::Online {
             s_left_with_host = false;
             s_start_fired = false;
             s_matchmake_done_ms = 0;
+        }
+
+        // Caller must hold s_mutex.
+        void EnsureRosterLocked(const RosterOptions& opt, RosterStartSnap& start_snap) {
+            if (s_roster.machines() != 0 && SameRosterOptions(s_roster_opts, opt))
+                return;
+            int locals = LocalPlayerCount();
+            s_roster.Reset(opt.ids, opt.machines, opt.self, opt.host, locals, MakeNonce());
+            s_roster_opts = opt;
+            s_logged_roster_commit = false;
+            PublishRosterLocked();
+            start_snap.valid = true;
+            start_snap.machines = opt.machines;
+            start_snap.self = opt.self;
+            start_snap.host = opt.host;
+            start_snap.locals = locals;
         }
 
         int ClientId(uintptr_t base) {
@@ -236,7 +420,7 @@ namespace Halo1::Entry::Online {
             LOG_INFO("[CR] owner-index at {}: role {} -> {}", where, was, idx);
         }
 
-        void Service(uintptr_t base);
+        void ServiceLocked(uintptr_t base);
     }
 
     Halo1Entry(entry_tick_append, OFFSET_HALO1_PF_TICK_APPEND, uintptr_t, tick_append, uintptr_t array, const void* record) {
@@ -338,10 +522,11 @@ namespace Halo1::Entry::Online {
                     if (s_start_wait_since == 0)
                         s_start_wait_since = now;
                     if (ready_after != 0) {
+                        int machines = Machines(base);
                         uint64_t after_now = GetTickCount64();
                         ready_count = s_host_link.ReadyCount(after_now);
                         waited_ms = (after_now >= s_start_wait_since) ? (after_now - s_start_wait_since) : 0;
-                        if (ready_count >= players - 1) {
+                        if (ready_count >= machines - 1) {
                             s_start_done = true;
                             log_start_ready = true;
                         } else if (waited_ms >= kStartTimeoutMs) {
@@ -355,10 +540,11 @@ namespace Halo1::Entry::Online {
             }
             if (hold_start)
                 *ready_ptr = 0;
+            int machines = Machines(base);
             if (log_start_ready)
-                LOG_INFO("[CT] start: all {} machines ready after {} ms", players, waited_ms);
+                LOG_INFO("[CT] start: all {} machines ready after {} ms", machines, waited_ms);
             if (log_start_timeout)
-                LOG_INFO("[CT] start: gave up after {} ms, {} of {} clients ready", waited_ms, ready_count, players - 1);
+                LOG_INFO("[CT] start: gave up after {} ms, {} of {} clients ready", waited_ms, ready_count, machines - 1);
             return ret;
         }
         if (base && append_orig && id >= 1 && session_exists) {
@@ -448,26 +634,35 @@ namespace Halo1::Entry::Online {
         return ((coop_frame_t)entry_coop_frame.m_pOriginal)(a1, a2, a3);
     }
 
+    Halo1Entry(entry_local_input, OFFSET_HALO1_PF_LOCAL_INPUT, char, local_input, uintptr_t a1, int ticks) {
+        t_input_slot = 0;
+        return ((local_input_t)entry_local_input.m_pOriginal)(a1, ticks);
+    }
+
     Halo1Entry(entry_coop_send_input, OFFSET_HALO1_PF_COOP_SEND_INPUT, void, coop_send_input) {
         if (!Active()) {
             ((coop_send_input_t)entry_coop_send_input.m_pOriginal)();
             return;
         }
+        int slot = t_input_slot++;
         uintptr_t base = ModuleBase();
         int id = ClientId(base);
         if (base && id >= 1) {
-            uint8_t action[TickLink::kActionSize]{};
-            std::memcpy(action, reinterpret_cast<const void*>(base + OFFSET_HALO1_PV_COOP_INPUT), sizeof(action));
-            // Drop the leftover byte and menu/back buttons, matching the engine.
-            action[24] = 0;
-            action[30] = 0;
-            action[31] = 0;
-            std::lock_guard<std::mutex> lock(s_mutex);
-            SyncGenerationLocked(base);
-            s_client_link.SetAction(id, action);
+            int player = (slot == 0) ? id : LocalGuest(slot);
+            if (player >= 0) {
+                uint8_t action[TickLink::kActionSize]{};
+                std::memcpy(action, reinterpret_cast<const void*>(base + OFFSET_HALO1_PV_COOP_INPUT), sizeof(action));
+                // Drop the leftover byte and menu/back buttons, matching the engine.
+                action[24] = 0;
+                action[30] = 0;
+                action[31] = 0;
+                std::lock_guard<std::mutex> lock(s_mutex);
+                SyncGenerationLocked(base);
+                s_client_link.SetAction(player, action);
+            }
         }
-        // Client 1 must still call the original: its message carries flow-control confirmations to the host.
-        if (id >= 2)
+        // Client 1 must still call the original for slot 0: its message carries flow-control confirmations to the host.
+        if (id >= 2 || slot >= 1)
             return;
         ((coop_send_input_t)entry_coop_send_input.m_pOriginal)();
     }
@@ -534,6 +729,34 @@ namespace Halo1::Entry::Online {
         if (!Active())
             return ((coop_tick_actions_t)entry_coop_tick_actions.m_pOriginal)(slots, mask);
 
+        uintptr_t base = ModuleBase();
+        int id = base ? ClientId(base) : -1;
+
+        struct SavedLocal {
+            int player = -1;
+            bool set = false;
+            uint8_t action[TickLink::kActionSize]{};
+        };
+        SavedLocal saved[Roster::kMaxPlayers - 1]{};
+        int saved_count = 0;
+
+        if (id == 0 && slots && mask) {
+            for (int j = 1; j < Roster::kMaxPlayers; ++j) {
+                int player = LocalGuest(j);
+                if (player < 0)
+                    continue;
+                SavedLocal& sl = saved[saved_count++];
+                sl.player = player;
+                if ((*mask & (1u << j)) != 0) {
+                    sl.set = true;
+                    std::memcpy(sl.action, slots + TickLink::kActionSize * j, TickLink::kActionSize);
+                    sl.action[24] = 0;
+                    sl.action[30] = 0;
+                    sl.action[31] = 0;
+                }
+            }
+        }
+
         {
             std::lock_guard<std::mutex> lock(s_mutex);
             s_tick_extras = {};
@@ -542,20 +765,37 @@ namespace Halo1::Entry::Online {
         // On a client this calls coop_tick_pop, so do not hold s_mutex across it.
         char ret = ((coop_tick_actions_t)entry_coop_tick_actions.m_pOriginal)(slots, mask);
 
-        uintptr_t base = ModuleBase();
         if (!base)
             return ret;
 
         uintptr_t time_ptr = *reinterpret_cast<uintptr_t*>(base + OFFSET_HALO1_PV_GAME_TIME);
         int tick = time_ptr ? pre_read<int>(time_ptr + 12, -1) : -1;
 
-        int id = ClientId(base);
+        // Clear any leftover local bits >= 2 before applying authoritative actions.
+        if (mask)
+            *mask &= 0x3u;
+
         bool log_first_input[TickLink::kMaxPlayers]{};
         if (id == 0) {
             uint64_t now = GetTickCount64();
             {
                 std::lock_guard<std::mutex> lock(s_mutex);
                 SyncGenerationLocked(base);
+                for (int i = 0; i < saved_count; ++i) {
+                    const SavedLocal& sl = saved[i];
+                    if (!sl.set || sl.player < 0 || sl.player >= TickLink::kMaxPlayers)
+                        continue;
+                    std::memcpy(slots + TickLink::kActionSize * sl.player, sl.action, TickLink::kActionSize);
+                    *mask |= (1u << sl.player);
+                    if (sl.player >= 2) {
+                        s_tick_extras.mask |= (1u << sl.player);
+                        std::memcpy(s_tick_extras.actions[sl.player - 2], sl.action, TickLink::kActionSize);
+                    }
+                    if (!s_logged_first_input[sl.player]) {
+                        s_logged_first_input[sl.player] = true;
+                        log_first_input[sl.player] = true;
+                    }
+                }
                 for (int player = 1; player < TickLink::kMaxPlayers; ++player) {
                     const uint8_t* action = s_host_link.Action(player, now);
                     if (!action)
@@ -610,8 +850,8 @@ namespace Halo1::Entry::Online {
         }
 
         uint32_t seed = *reinterpret_cast<uint32_t*>(base + OFFSET_HALO1_PV_RANDOM_SEED);
-        LOG_INFO("[CT] sum tick={} seed={:#x} p0={} p1={} p2={}",
-                 tick, seed, FormatPos(base, 0), FormatPos(base, 1), FormatPos(base, 2));
+        LOG_INFO("[CT] sum tick={} seed={:#x} p0={} p1={} p2={} p3={}",
+                 tick, seed, FormatPos(base, 0), FormatPos(base, 1), FormatPos(base, 2), FormatPos(base, 3));
         return ret;
     }
 
@@ -625,20 +865,159 @@ namespace Halo1::Entry::Online {
         ApplyOwnedPlayer(base, "setup");
     }
 
+    Halo1Entry(entry_create_player, OFFSET_HALO1_PF_CREATE_PLAYER, int, create_player,
+               uintptr_t a1, int a2, int16_t local_slot, uintptr_t a4) {
+        if (t_in_create_players) {
+            int player = t_create_player_index++;
+            if (local_slot == -1 && Active()) {
+                for (int slot = 1; slot < Roster::kMaxPlayers; ++slot) {
+                    if (LocalGuest(slot) == player) {
+                        LOG_INFO("[CR] guest created player={} local_slot={}", player, slot);
+                        local_slot = static_cast<int16_t>(slot);
+                        break;
+                    }
+                }
+            }
+        }
+        return ((create_player_t)entry_create_player.m_pOriginal)(a1, a2, local_slot, a4);
+    }
+
     Halo1Entry(entry_coop_create_players, OFFSET_HALO1_PF_COOP_CREATE_PLAYERS, void, coop_create_players) {
+        uintptr_t base = ModuleBase();
+        DWORD self_tid = GetCurrentThreadId();
+        if (!s_logged_create_tid.exchange(true, std::memory_order_acq_rel))
+            LOG_INFO("[CR] create_players thread={}", self_tid);
+
+        bool client_leave = false;
+        uint64_t waited_ms = 0;
+
+        RosterOptions opt{};
+        if (ReadRosterOptions(base, opt)) {
+            RosterStartSnap start_snap{};
+            RosterCommitSnap commit_snap{};
+            bool is_host = false;
+            bool need_wait = false;
+            bool host_fallback = false;
+            {
+                std::lock_guard<std::mutex> lock(s_mutex);
+                SyncGenerationLocked(base);
+                EnsureRosterLocked(opt, start_snap);
+                is_host = s_roster.is_host();
+                if (is_host) {
+                    if (s_roster.stage() != Roster::Stage::Committed) {
+                        if (s_roster.guests_possible() || s_roster.heard()) {
+                            need_wait = true;
+                        } else {
+                            s_roster.Settle();
+                            PublishRosterLocked();
+                            host_fallback = true;
+                            if (!s_logged_roster_commit) {
+                                s_logged_roster_commit = true;
+                                commit_snap = SnapshotCommitLocked();
+                            }
+                        }
+                    }
+                } else {
+                    if (!s_roster.Usable() && !s_roster.declined() && s_roster.heard())
+                        need_wait = true;
+                    else
+                        s_roster.Decline(); // no effect with a table
+                }
+            }
+            if (start_snap.valid)
+                LOG_INFO("[CR] roster start machines={} self={} host={} locals={}",
+                         start_snap.machines, start_snap.self, start_snap.host, start_snap.locals);
+            if (host_fallback)
+                LOG_INFO("[CR] roster fallback without guests after 0ms");
+            LogCommit(commit_snap);
+
+            if (need_wait) {
+                const uint64_t wait_start = GetTickCount64();
+                const uint64_t max_wait = is_host ? kHostRosterWaitMs : kClientRosterWaitMs;
+                for (;;) {
+                    uint64_t now = GetTickCount64();
+                    if (now >= wait_start && now - wait_start >= max_wait)
+                        break;
+                    DWORD pump_tid = s_pump_thread_id.load(std::memory_order_acquire);
+                    uint64_t pump_last = s_pump_last_ms.load(std::memory_order_acquire);
+                    if (pump_tid == self_tid || pump_last == 0 ||
+                        (now >= pump_last && now - pump_last >= kPumpStaleMs)) {
+                        if (s_service_mutex.try_lock()) {
+                            ServiceLocked(base);
+                            s_service_mutex.unlock();
+                        }
+                    }
+                    Sleep(10);
+                    bool done = false;
+                    {
+                        std::lock_guard<std::mutex> lock(s_mutex);
+                        SyncGenerationLocked(base);
+                        done = is_host ? (s_roster.stage() == Roster::Stage::Committed)
+                                       : s_roster.Usable();
+                    }
+                    if (done)
+                        break;
+                }
+                waited_ms = GetTickCount64() - wait_start;
+                LOG_INFO("[CR] waiting for roster at creation ({}ms, thread={})", waited_ms, self_tid);
+
+                RosterCommitSnap post_commit{};
+                bool post_fallback = false;
+                {
+                    std::lock_guard<std::mutex> lock(s_mutex);
+                    SyncGenerationLocked(base);
+                    if (is_host && s_roster.stage() != Roster::Stage::Committed) {
+                        s_roster.Settle();
+                        PublishRosterLocked();
+                        post_fallback = true;
+                        if (!s_logged_roster_commit) {
+                            s_logged_roster_commit = true;
+                            post_commit = SnapshotCommitLocked();
+                        }
+                    } else if (!is_host && !s_roster.Usable()) {
+                        s_roster.Decline();
+                        client_leave = true;
+                    }
+                }
+                if (post_fallback)
+                    LOG_INFO("[CR] roster fallback without guests after {}ms", waited_ms);
+                LogCommit(post_commit);
+            }
+        }
+
         if (Active()) {
-            uintptr_t base = ModuleBase();
             ApplyPlayerCount(base, "campaign-create");
             ApplyOwnedPlayer(base, "campaign-create");
         }
+        t_in_create_players = true;
+        t_create_player_index = 0;
         ((coop_create_players_t)entry_coop_create_players.m_pOriginal)();
+        t_in_create_players = false;
+
+        if (client_leave && base) {
+            *reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_QUIT) = 1;
+            LOG_INFO("[CR] leaving mission: no committed roster after {}ms", waited_ms);
+        } else if (base && HasLocalGuests()) {
+            // The engine's online setup always turns the renderer's split screen off.
+            *reinterpret_cast<bool*>(base + OFFSET_HALO1_PV_SABER_SPLIT) = true;
+            auto* state = *reinterpret_cast<char**>(base + OFFSET_HALO1_PV_SABER_SPLIT_STATE);
+            if (state && state[0x41] == 0)
+                reinterpret_cast<void (*)(char*)>(base + OFFSET_HALO1_PF_SABER_SET_SPLIT)(state);
+        }
     }
 
     Halo1Entry(entry_transport_pump, OFFSET_HALO1_PF_TRANSPORT_PUMP, void, transport_pump, uintptr_t self) {
         ((transport_pump_t)entry_transport_pump.m_pOriginal)(self);
-        if (!Active())
+        uintptr_t base = ModuleBase();
+        if (Machines(base) < 2)
             return;
-        Service(ModuleBase());
+        DWORD tid = GetCurrentThreadId();
+        s_pump_thread_id.store(tid, std::memory_order_release);
+        s_pump_last_ms.store(GetTickCount64(), std::memory_order_release);
+        if (!s_logged_pump_tid.exchange(true, std::memory_order_acq_rel))
+            LOG_INFO("[CR] pump thread={}", tid);
+        std::lock_guard<std::mutex> service_lock(s_service_mutex);
+        ServiceLocked(base);
     }
 
     Halo1Entry(entry_matchmake, OFFSET_HALO1_PF_MATCHMAKE, void, matchmake, uintptr_t a1, uintptr_t a2) {
@@ -659,15 +1038,17 @@ namespace Halo1::Entry::Online {
     }
 
     namespace {
-        void Service(uintptr_t base) {
+        void ServiceLocked(uintptr_t base) {
             auto* manager = GameManager();
             if (!manager || !manager->table || !manager->table->network_recv || !manager->table->network_send)
                 return;
             if (!base)
                 return;
 
-            std::vector<InPacket> incoming;
-            incoming.reserve(8);
+            std::vector<InPacket> roster_in;
+            std::vector<InPacket> tick_in;
+            roster_in.reserve(4);
+            tick_in.reserve(8);
             for (int i = 0; i < kMaxRecvPerService; ++i) {
                 char buf[TickLink::kMaxPacket]{};
                 __int64 from = 0;
@@ -680,15 +1061,68 @@ namespace Halo1::Entry::Online {
                     pkt.from = static_cast<uint64_t>(from);
                     pkt.size = static_cast<int>(len);
                     std::memcpy(pkt.data, buf, static_cast<size_t>(len));
-                    incoming.push_back(pkt);
+                    if (Roster::Agreement::IsPacket(pkt.data, static_cast<size_t>(pkt.size)))
+                        roster_in.push_back(pkt);
+                    else
+                        tick_in.push_back(pkt);
                 }
             }
 
-            int id = ClientId(base);
-            int count = Players(base);
             uint64_t now = GetTickCount64();
-            bool session_exists = (*reinterpret_cast<uintptr_t*>(base + OFFSET_HALO1_PV_COOP_SESSION) != 0);
             std::vector<OutPacket> outgoing;
+            auto push_out = [&](uint64_t to, const void* data, int size) {
+                if (size <= 0 || size > TickLink::kMaxPacket)
+                    return;
+                OutPacket out{};
+                out.to = to;
+                out.size = size;
+                std::memcpy(out.data, data, static_cast<size_t>(size));
+                outgoing.push_back(out);
+            };
+
+            auto send_outgoing = [&]() {
+                for (const auto& out : outgoing) {
+                    manager->table->network_send(
+                        manager, static_cast<__int64>(out.to),
+                        reinterpret_cast<CGameManager::NetworkDataHeader*>(const_cast<uint8_t*>(out.data)),
+                        static_cast<unsigned int>(out.size), kChannel);
+                }
+            };
+
+            RosterOptions opt{};
+            bool has_roster_opts = ReadRosterOptions(base, opt);
+            RosterStartSnap start_snap{};
+            RosterCommitSnap commit_snap{};
+            {
+                std::lock_guard<std::mutex> lock(s_mutex);
+                SyncGenerationLocked(base);
+                if (has_roster_opts) {
+                    EnsureRosterLocked(opt, start_snap);
+                    for (const auto& pkt : roster_in)
+                        s_roster.OnPacket(pkt.from, pkt.data, static_cast<size_t>(pkt.size), now, push_out);
+                    s_roster.Service(now, push_out);
+                    PublishRosterLocked();
+                    if (!s_logged_roster_commit && s_roster.stage() == Roster::Stage::Committed) {
+                        s_logged_roster_commit = true;
+                        commit_snap = SnapshotCommitLocked();
+                    }
+                }
+            }
+
+            if (start_snap.valid)
+                LOG_INFO("[CR] roster start machines={} self={} host={} locals={}",
+                         start_snap.machines, start_snap.self, start_snap.host, start_snap.locals);
+            LogCommit(commit_snap);
+
+            int count = Players(base);
+            if (count == 0) {
+                send_outgoing();
+                return;
+            }
+
+            int id = ClientId(base);
+            bool override_on = (MCC::Online::Halo1Override() != 0);
+            bool session_exists = (*reinterpret_cast<uintptr_t*>(base + OFFSET_HALO1_PV_COOP_SESSION) != 0);
 
             if (id == 0) {
                 bool leaving = (*reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_QUIT) != 0);
@@ -711,11 +1145,21 @@ namespace Halo1::Entry::Online {
                         log_partner_warn = true;
                     }
 
-                    for (const auto& pkt : incoming) {
+                    for (const auto& pkt : tick_in) {
                         TickLink::Ack ack{};
                         if (pkt.size >= static_cast<int>(sizeof(ack)))
                             std::memcpy(&ack, pkt.data, sizeof(ack));
-                        if (!s_host_link.OnAck(pkt.from, pkt.data, static_cast<size_t>(pkt.size), count, now)) {
+                        if (!override_on && !s_roster.Knows(pkt.from)) {
+                            if (now - s_last_reject_ms >= kStatusIntervalMs) {
+                                s_last_reject_ms = now;
+                                rejected = ack;
+                            }
+                            continue;
+                        }
+                        uint32_t allowed = override_on
+                            ? 0xEu
+                            : ((ack.client < TickLink::kMaxClients ? (1u << ack.client) : 0u) | s_roster.GuestMask(pkt.from));
+                        if (!s_host_link.OnAck(pkt.from, pkt.data, static_cast<size_t>(pkt.size), count, now, allowed)) {
                             if (now - s_last_reject_ms >= kStatusIntervalMs) {
                                 s_last_reject_ms = now;
                                 rejected = ack;
@@ -729,15 +1173,7 @@ namespace Halo1::Entry::Online {
                         }
                     }
 
-                    s_host_link.Service(now, session_exists, leaving, [&](uint64_t to, const void* data, int size) {
-                        if (size <= 0 || size > TickLink::kMaxPacket)
-                            return;
-                        OutPacket out{};
-                        out.to = to;
-                        out.size = size;
-                        std::memcpy(out.data, data, static_cast<size_t>(size));
-                        outgoing.push_back(out);
-                    });
+                    s_host_link.Service(now, session_exists, leaving, push_out);
 
                     if (now >= s_last_status_ms && now - s_last_status_ms >= kStatusIntervalMs) {
                         s_last_status_ms = now;
@@ -752,12 +1188,7 @@ namespace Halo1::Entry::Online {
                     }
                 }
 
-                for (const auto& out : outgoing) {
-                    manager->table->network_send(
-                        manager, static_cast<__int64>(out.to),
-                        reinterpret_cast<CGameManager::NetworkDataHeader*>(const_cast<uint8_t*>(out.data)),
-                        static_cast<unsigned int>(out.size), kChannel);
-                }
+                send_outgoing();
 
                 if (rejected.magic)
                     LOG_INFO("[CT] ignored a packet: magic={:#x} version={} client={} count={} (ours: version={} count={})",
@@ -812,7 +1243,7 @@ namespace Halo1::Entry::Online {
                     std::lock_guard<std::mutex> lock(s_mutex);
                     SyncGenerationLocked(base);
 
-                    for (const auto& pkt : incoming)
+                    for (const auto& pkt : tick_in)
                         s_client_link.OnTicks(pkt.data, static_cast<size_t>(pkt.size), now);
                     // The host's keepalives carry no ticks and arrive earlier.
                     if (!s_logged_first_recv && s_client_link.waiting() > 0) {
@@ -824,13 +1255,7 @@ namespace Halo1::Entry::Online {
 
                     if (host_id != 0) {
                         s_client_link.Service(now, id, count, ready, [&](const void* data, int size) {
-                            if (size <= 0 || size > TickLink::kMaxPacket)
-                                return;
-                            OutPacket out{};
-                            out.to = host_id;
-                            out.size = size;
-                            std::memcpy(out.data, data, static_cast<size_t>(size));
-                            outgoing.push_back(out);
+                            push_out(host_id, data, size);
                         });
                     }
 
@@ -867,12 +1292,7 @@ namespace Halo1::Entry::Online {
                     }
                 }
 
-                for (const auto& out : outgoing) {
-                    manager->table->network_send(
-                        manager, static_cast<__int64>(out.to),
-                        reinterpret_cast<CGameManager::NetworkDataHeader*>(const_cast<uint8_t*>(out.data)),
-                        static_cast<unsigned int>(out.size), kChannel);
-                }
+                send_outgoing();
 
                 if (log_first_recv)
                     LOG_INFO("[CT] first tick received from host (client={} nonce={:#x})", id, first_recv_nonce);
@@ -897,18 +1317,31 @@ namespace Halo1::Entry::Online {
                     LOG_INFO("[CT] status client={} started={} next={} waiting={} queue={} age={}ms desync={}",
                              id, st_started ? 1 : 0, st_next, st_waiting, engine_queue, st_age_ms, st_desync);
                 }
+                return;
             }
+
+            // Still send any queued roster packets before the engine session has a client id.
+            send_outgoing();
         }
     }
 
     // halo1.dll goes away: the next use starts clean. (A restart or checkpoint within one load keeps the stream.)
-    void Reset() { s_generation.fetch_add(1, std::memory_order_acq_rel); }
+    void Reset() {
+        s_generation.fetch_add(1, std::memory_order_acq_rel);
+        ClearPublishedRoster();
+        s_pump_thread_id.store(0, std::memory_order_release);
+        s_pump_last_ms.store(0, std::memory_order_release);
+        s_logged_pump_tid.store(false, std::memory_order_release);
+        s_logged_create_tid.store(false, std::memory_order_release);
+    }
     const bool s_reset = (Halo1EntrySet()->on_remove(&Reset), true);
 
     Status GetStatus() {
         Status st{};
         uintptr_t base = ModuleBase();
+        st.machines = Machines(base);
         st.players = Players(base);
+        st.locals = s_roster_locals.load(std::memory_order_acquire);
         st.active = (st.players != 0);
         st.client = ClientId(base);
         uint64_t now = GetTickCount64();

@@ -119,6 +119,8 @@ DefOffset(OFFSET_HALO1_PF_COOP_TICK_POP, 0x57100) // int64_t (out*) - pops the n
 DefOffset(OFFSET_HALO1_PF_COOP_TICK_ACTIONS, 0xAB1324) // char (slots*, mask*) - fills one tick's player actions, before it's simulated
 DefOffset(OFFSET_HALO1_PF_COOP_SETUP, 0x67AB0) // void (a1, a2, a3, a4, a5) - writes player count and owned player
 DefOffset(OFFSET_HALO1_PF_COOP_CREATE_PLAYERS, 0xAC3484) // void () - allocates one player per player count
+DefOffset(OFFSET_HALO1_PF_CREATE_PLAYER, 0xACF984) // int (a1, int a2, int16 local slot or -1, a4) - allocates one player
+DefOffset(OFFSET_HALO1_PF_LOCAL_INPUT, 0xA997B8) // char (a1, int ticks) - once per frame: reads local slots 0-3 in order, on a client then sends each
 DefOffset(OFFSET_HALO1_PF_TRANSPORT_PUMP, 0x20E3B0) // void (self) - the engine's network transport, on its main thread
 DefOffset(OFFSET_HALO1_PF_MATCHMAKE, 0x65F70) // void (a1, a2) - engine matchmaking worker
 DefOffset(OFFSET_HALO1_PF_SCRIPT_EVENT_ID, 0x5DAE0) // int (context, name) - looks up a script event id

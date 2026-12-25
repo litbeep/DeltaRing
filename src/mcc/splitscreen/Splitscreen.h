@@ -82,6 +82,9 @@ namespace MCC::Splitscreen {
     // A Halo CE or Halo 2 mission of `game` starting now is a hot-join one: hot join is on and the game's module, which
     // holds back the players who haven't joined, has its addresses (module/entry/halo1/hotjoin.cpp, halo2/hotjoin.cpp).
     bool HotJoinReserves(int game);
+    // Whether the Halo CE mission starting or running is online (campaign, 2+ machines). Disables hot join and
+    // Anniversary quad for that mission. Cleared when halo1.dll unloads.
+    void SetOnlineMission(bool on);
     // In a Halo CE or Halo 2 game, where the choice takes effect as a mission starts, it's changed at MCC's menus.
     bool HotJoinLocked();
     // In a Halo CE or Halo 2 game with hot join (its module there), MCC has all four local players from the mission's

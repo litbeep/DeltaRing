@@ -805,6 +805,21 @@ static void TestInputValidationAndEmptyList() {
     auto empty_pkt = BuildAck(1, 3, 0x11111111u, 1, 6, {});
     CHECK(host.OnAck(10, empty_pkt.data(), empty_pkt.size(), 3, 240));
     CHECK(host.Action(1, 240) == nullptr);
+
+    // Allowed mask rejects player numbers outside the mask without changing state.
+    Link::Input p1{};
+    p1.player = 1;
+    FillAction(p1.action, 1, 10);
+    Link::Input p2{};
+    p2.player = 2;
+    FillAction(p2.action, 2, 10);
+    auto allowed_ok = BuildAck(1, 4, 0x22222222u, 1, 1, {p1});
+    CHECK(host.OnAck(10, allowed_ok.data(), allowed_ok.size(), 4, 250, (1u << 1) | (1u << 3)));
+    CHECK(host.Action(1, 250) != nullptr);
+    auto disallowed = BuildAck(1, 4, 0x22222222u, 1, 2, {p1, p2});
+    CHECK(!host.OnAck(10, disallowed.data(), disallowed.size(), 4, 260, (1u << 1) | (1u << 3)));
+    CHECK(host.peer(1).seq == 1);
+    CHECK(host.Action(2, 260) == nullptr);
 }
 
 static void TestNonceDropAndResetClearActions() {
