@@ -90,5 +90,17 @@ endif()
 # The offset lookup an MCC update gets (src/offsets), run over the installed game's files (tools/offsets).
 add_executable(offset_test tools/offsets/offset_test.cpp src/offsets/Pattern.cpp src/offsets/Tables.cpp)
 
+# Tests that need no game (tests/): one program per file, built on request, with assert() on in Release too.
+file(GLOB TEST_SRC CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/tests/*_test.cpp)
+add_custom_target(tests)
+foreach (test_file ${TEST_SRC})
+    get_filename_component(test_name ${test_file} NAME_WE)
+    add_executable(${test_name} EXCLUDE_FROM_ALL ${test_file})
+    if (MSVC)
+        target_compile_options(${test_name} PRIVATE /UNDEBUG /W4)
+    endif()
+    add_dependencies(tests ${test_name})
+endforeach()
+
 install(TARGETS ${WRAPPER_NAME} DESTINATION "${MCC_DIR}/mcc/binaries/win64")
 install(DIRECTORY "${CMAKE_SOURCE_DIR}/res/" DESTINATION "${MCC_DIR}/alpha_ring")
