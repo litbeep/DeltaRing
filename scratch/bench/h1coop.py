@@ -1,13 +1,14 @@
 # Halo 1 co-op test on copies started by `bench.ps1 up`: sets the player count, starts a fixed mission from the mission list, samples every copy's
 # simulation, and at the end compares the copies tick by tick.
 #   uv run --no-project python scratch\bench\h1coop.py [mission=7] [seconds=60] [ticks=300] [count=N] [stock] [move=0,1] [again] [attach]
-# mission: 1 Pillar of Autumn .. 10 The Maw. 7 (The Library) gives control after about 35 s, the others start in a cutscene or a dropship.
+# mission: 1 Pillar of Autumn .. 10 The Maw. 7 (The Library) gives control after about 35 s, so use ticks=1600 with move=; the others start in a cutscene or a dropship.
 # stock: leaves the mod's player count alone (plain two-player co-op); count=N forces another count than the number of copies.
 # move: these copies walk, turn and shoot with the virtual pad, so that a copy that misses input drifts away from the others.
+#   The last lines tell how far each player walked. Player numbers are engine client numbers, not copy numbers (see role=).
 # again: the host already stands in the mission list, as after `send 0 "engine exit"`.
 # attach: the mission is already running, only watch, move and compare.
 # Stops once every copy has all players and bodies and has run `ticks` more ticks; seconds= is the limit when that never happens.
-import json, os, re, sys, time
+import json, math, os, re, sys, time
 from drive import send
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -37,6 +38,17 @@ def sums(i, offset):
         f.seek(offset); text = f.read()
     return {int(m[1]): m[2].strip() for m in re.finditer(r"\[CT\] sum tick=(\d+) (.*)", text)}, re.findall(r"\[CT\] DESYNC.*", text)
 
+# Distance each player covered between checks, in world units. Longer steps than anyone can run in 150 ticks are teleports by the mission.
+def walked(checks):
+    total, last = [0.0] * 3, [None] * 3
+    for tick in sorted(checks):
+        for m in re.finditer(r"p(\d)=(?:null|\(([^)]*)\))", checks[tick]):
+            p, now = int(m[1]), [float(x) for x in m[2].split(",")] if m[2] else None
+            step = math.dist(now, last[p]) if now and last[p] else 0
+            if step < 15: total[p] += step
+            last[p] = now
+    return total
+
 def compare(ids, offsets):
     data = {i: sums(i, offsets[i]) for i in ids}
     for i in ids[1:]:
@@ -47,6 +59,7 @@ def compare(ids, offsets):
         if bad: print("  %d: %s\n  %d: %s" % (ids[0], data[ids[0]][0][bad[0]], i, data[i][0][bad[0]]))
     for i in ids:
         if data[i][1]: print("copy %d logged: %s" % (i, data[i][1][0]))
+        print("copy %d saw the players walk: %s" % (i, ", ".join("p%d %.1f" % (p, d) for p, d in enumerate(walked(data[i][0])))))
 
 # Stock play has no "[CT] sum" lines: sample all copies in quick turns and compare positions wherever two of them hit the same tick.
 def burst(ids):

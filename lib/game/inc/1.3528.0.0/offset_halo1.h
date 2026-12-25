@@ -123,6 +123,7 @@ DefOffset(OFFSET_HALO1_PF_TRANSPORT_PUMP, 0x20E3B0) // void (self) - the engine'
 DefOffset(OFFSET_HALO1_PF_MATCHMAKE, 0x65F70) // void (a1, a2) - engine matchmaking worker
 DefOffset(OFFSET_HALO1_PF_SCRIPT_EVENT_ID, 0x5DAE0) // int (context, name) - looks up a script event id
 DefOffset(OFFSET_HALO1_PF_SCRIPT_EVENT_FIRE, 0x189120) // int64_t (context, id, args*) - fires a script event
+DefOffset(OFFSET_HALO1_PF_COOP_MESSAGE, 0x554B0) // void (self, a2, int message id, a4, a5) - receives the partner's messages
 DefOffset(OFFSET_HALO1_PV_COOP_CLIENT_QUEUE, 0x1BA39D8) // tick queue data*; int count at +8
 DefOffset(OFFSET_HALO1_PV_COOP_HOST_QUEUE, 0x1BA39E8) // host's outgoing lockstep tick queue
 DefOffset(OFFSET_HALO1_PV_COOP_TICKS, 0x1BA39F8) // int: ticks received
@@ -132,6 +133,8 @@ DefOffset(OFFSET_HALO1_PV_COOP_PARTNER, 0x1BE96FC) // int: host's single tick pa
 DefOffset(OFFSET_HALO1_PV_COOP_HOST_ID, 0x1BE9700) // uint64_t: host network id
 DefOffset(OFFSET_HALO1_PV_COOP_SESSION, 0x2E3B478) // active co-op session pointer
 DefOffset(OFFSET_HALO1_PV_COOP_SESSIONS, 0x2E3CE50) // session holder pointer
+DefOffset(OFFSET_HALO1_PV_COOP_TICK_MESSAGE, 0x1B7AA68) // int: message id of the host's ticks
+DefOffset(OFFSET_HALO1_PV_COOP_INPUT, 0x2B226F8) // uint8_t[48]: this client's own action, before it's sent
 DefOffset(OFFSET_HALO1_PV_COOP_OWNED_PLAYER, 0x1B7B4AC) // int32_t: local-player selector
 DefOffset(OFFSET_HALO1_PV_GAME_TIME, 0x2E9FD68) // game time globals*; int tick at +12
 DefOffset(OFFSET_HALO1_PV_RANDOM_SEED, 0x2EA74F8) // uint32_t: simulation random seed

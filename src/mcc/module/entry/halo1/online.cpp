@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -29,6 +30,8 @@ namespace Halo1::Entry::Online {
                  OFFSET_HALO1_PV_COOP_SESSION,
                  OFFSET_HALO1_PV_COOP_SESSIONS,
                  OFFSET_HALO1_PV_COOP_OWNED_PLAYER,
+                 OFFSET_HALO1_PV_COOP_TICK_MESSAGE,
+                 OFFSET_HALO1_PV_COOP_INPUT,
                  OFFSET_HALO1_PV_PLAYER_COUNT,
                  OFFSET_HALO1_PV_GAME_TIME,
                  OFFSET_HALO1_PV_RANDOM_SEED);
@@ -63,11 +66,20 @@ namespace Halo1::Entry::Online {
         std::atomic<uint64_t> s_matchmake_done_ms{0};
         std::atomic<bool> s_start_fired{false};
 
+        struct Extras {
+            uint32_t mask = 0;
+            uint8_t actions[2][48]{};
+        };
+
         std::mutex s_mutex;
         uint64_t s_seen_gen = 0;
         uintptr_t s_seen_base = 0;
         TickLink::Host s_host_link;
         TickLink::Client s_client_link;
+        // Client: extras keyed by tick index for ticks sitting in the engine queue (no room in its 108-byte records).
+        std::map<int, Extras> s_extras;
+        // Extras belonging to the tick being simulated right now.
+        Extras s_tick_extras;
         uint32_t s_nonce = 1;
         uint64_t s_first_recv_ms = 0;
         uint64_t s_last_status_ms = 0;
@@ -79,6 +91,7 @@ namespace Halo1::Entry::Online {
         bool s_logged_first_push = false;
         bool s_logged_first_recv = false;
         bool s_logged_first_ack[TickLink::kMaxClients]{};
+        bool s_logged_first_input[TickLink::kMaxPlayers]{};
         bool s_logged_caught_up = false;
         bool s_logged_index_mismatch = false;
         bool s_logged_partner_warn = false;
@@ -118,6 +131,8 @@ namespace Halo1::Entry::Online {
             s_host_link.Reset();
             s_nonce = MakeNonce();
             s_client_link.Reset(s_nonce, 1);
+            s_extras.clear();
+            s_tick_extras = {};
             s_first_recv_ms = 0;
             s_last_status_ms = 0;
             s_last_silence_ms = 0;
@@ -128,6 +143,8 @@ namespace Halo1::Entry::Online {
             s_logged_first_push = false;
             s_logged_first_recv = false;
             for (bool& b : s_logged_first_ack)
+                b = false;
+            for (bool& b : s_logged_first_input)
                 b = false;
             s_logged_caught_up = false;
             s_logged_index_mismatch = false;
@@ -207,7 +224,7 @@ namespace Halo1::Entry::Online {
             return ret;
 
         TickLink::Tick tick{};
-        std::memcpy(&tick, record, sizeof(tick));
+        std::memcpy(&tick, record, TickLink::kRecordSize);
         tick.seed = *reinterpret_cast<uint32_t*>(base + OFFSET_HALO1_PV_RANDOM_SEED);
 
         bool ok = true;
@@ -215,6 +232,11 @@ namespace Halo1::Entry::Online {
         {
             std::lock_guard<std::mutex> lock(s_mutex);
             SyncGenerationLocked(base);
+            // State ticks (checkpoint, restart, cutscene) carry no player actions.
+            if (tick.state == 0) {
+                tick.mask = s_tick_extras.mask;
+                std::memcpy(tick.extra, s_tick_extras.actions, sizeof(tick.extra));
+            }
             ok = s_host_link.Push(tick);
             if (!s_logged_first_push) {
                 s_logged_first_push = true;
@@ -239,10 +261,12 @@ namespace Halo1::Entry::Online {
 
         uintptr_t base = ModuleBase();
         auto append_orig = (tick_append_t)entry_tick_append.m_pOriginal;
-        if (base && append_orig && ClientId(base) >= 2 &&
+        int id = base ? ClientId(base) : -1;
+        if (base && append_orig && id >= 1 &&
             *reinterpret_cast<uintptr_t*>(base + OFFSET_HALO1_PV_COOP_SESSION) != 0) {
             // Prevent the extra client from sending the skin message to peer -1.
-            *reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_SEND_SKIN) = 0;
+            if (id >= 2)
+                *reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_SEND_SKIN) = 0;
 
             int queue_count = *reinterpret_cast<int*>(base + OFFSET_HALO1_PV_COOP_CLIENT_QUEUE + 8);
             int to_pop = kMaxFeedPerFrame - queue_count;
@@ -276,6 +300,7 @@ namespace Halo1::Entry::Online {
                     mismatch_expected = expected;
                     break;
                 }
+                // Only the first 108 bytes are the engine's record.
                 append_orig(base + OFFSET_HALO1_PV_COOP_CLIENT_QUEUE, &t);
                 ++(*reinterpret_cast<int*>(base + OFFSET_HALO1_PV_COOP_TICKS));
                 ++(*reinterpret_cast<int*>(base + OFFSET_HALO1_PV_COOP_NEXT_TICK));
@@ -300,6 +325,15 @@ namespace Halo1::Entry::Online {
             {
                 std::lock_guard<std::mutex> lock(s_mutex);
                 SyncGenerationLocked(base);
+                for (int i = 0; i < fed; ++i) {
+                    const auto& t = popped[static_cast<size_t>(i)];
+                    if (t.mask == 0)
+                        continue;
+                    Extras ex{};
+                    ex.mask = t.mask;
+                    std::memcpy(ex.actions, t.extra, sizeof(ex.actions));
+                    s_extras[t.index] = ex;
+                }
                 if (s_first_recv_ms != 0 && !s_logged_caught_up &&
                     s_client_link.waiting() == 0 && cu_queue < 16) {
                     s_logged_caught_up = true;
@@ -321,9 +355,35 @@ namespace Halo1::Entry::Online {
             ((coop_send_input_t)entry_coop_send_input.m_pOriginal)();
             return;
         }
-        if (ClientId(ModuleBase()) >= 2)
+        uintptr_t base = ModuleBase();
+        int id = ClientId(base);
+        if (base && id >= 1) {
+            uint8_t action[TickLink::kActionSize]{};
+            std::memcpy(action, reinterpret_cast<const void*>(base + OFFSET_HALO1_PV_COOP_INPUT), sizeof(action));
+            // Drop the leftover byte and menu/back buttons, matching the engine.
+            action[24] = 0;
+            action[30] = 0;
+            action[31] = 0;
+            std::lock_guard<std::mutex> lock(s_mutex);
+            SyncGenerationLocked(base);
+            s_client_link.SetAction(id, action);
+        }
+        // Client 1 must still call the original: its message carries flow-control confirmations to the host.
+        if (id >= 2)
             return;
         ((coop_send_input_t)entry_coop_send_input.m_pOriginal)();
+    }
+
+    Halo1Entry(entry_coop_message, OFFSET_HALO1_PF_COOP_MESSAGE, void, coop_message,
+               uintptr_t self, uintptr_t a2, int message, uintptr_t a4, uintptr_t a5) {
+        if (Active()) {
+            uintptr_t base = ModuleBase();
+            // Engine tick messages only carry two players; every client receives ticks on the mod's channel instead.
+            if (base && message == *reinterpret_cast<int*>(base + OFFSET_HALO1_PV_COOP_TICK_MESSAGE) &&
+                ClientId(base) >= 1)
+                return;
+        }
+        ((coop_message_t)entry_coop_message.m_pOriginal)(self, a2, message, a4, a5);
     }
 
     Halo1Entry(entry_coop_tick_pop, OFFSET_HALO1_PF_COOP_TICK_POP, int64_t, coop_tick_pop, void* out) {
@@ -331,14 +391,15 @@ namespace Halo1::Entry::Online {
             return ((coop_tick_pop_t)entry_coop_tick_pop.m_pOriginal)(out);
 
         uintptr_t base = ModuleBase();
-        if (base && ClientId(base) >= 2) {
+        if (base && ClientId(base) >= 1) {
             int count = *reinterpret_cast<int*>(base + OFFSET_HALO1_PV_COOP_CLIENT_QUEUE + 8);
             if (count > 0) {
                 uintptr_t data = *reinterpret_cast<uintptr_t*>(base + OFFSET_HALO1_PV_COOP_CLIENT_QUEUE);
                 TickLink::Tick front{};
                 SIZE_T done = 0;
                 if (data && ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(data),
-                                              &front, sizeof(front), &done) && done == sizeof(front)) {
+                                              &front, TickLink::kRecordSize, &done) &&
+                    done == TickLink::kRecordSize) {
                     if (front.state == 0) {
                         uint32_t seed = *reinterpret_cast<uint32_t*>(base + OFFSET_HALO1_PV_RANDOM_SEED);
                         if (front.seed != seed) {
@@ -357,6 +418,13 @@ namespace Halo1::Entry::Online {
                                          front.index, front.seed, seed);
                         }
                     }
+
+                    std::lock_guard<std::mutex> lock(s_mutex);
+                    SyncGenerationLocked(base);
+                    auto it = s_extras.find(front.index);
+                    s_tick_extras = (it != s_extras.end()) ? it->second : Extras{};
+                    // State ticks leave the queue elsewhere, so older entries can remain.
+                    s_extras.erase(s_extras.begin(), s_extras.upper_bound(front.index));
                 }
             }
         }
@@ -365,9 +433,16 @@ namespace Halo1::Entry::Online {
     }
 
     Halo1Entry(entry_coop_tick_actions, OFFSET_HALO1_PF_COOP_TICK_ACTIONS, char, coop_tick_actions, char* slots, uint32_t* mask) {
-        char ret = ((coop_tick_actions_t)entry_coop_tick_actions.m_pOriginal)(slots, mask);
         if (!Active())
-            return ret;
+            return ((coop_tick_actions_t)entry_coop_tick_actions.m_pOriginal)(slots, mask);
+
+        {
+            std::lock_guard<std::mutex> lock(s_mutex);
+            s_tick_extras = {};
+        }
+
+        // On a client this calls coop_tick_pop, so do not hold s_mutex across it.
+        char ret = ((coop_tick_actions_t)entry_coop_tick_actions.m_pOriginal)(slots, mask);
 
         uintptr_t base = ModuleBase();
         if (!base)
@@ -375,6 +450,56 @@ namespace Halo1::Entry::Online {
 
         uintptr_t time_ptr = *reinterpret_cast<uintptr_t*>(base + OFFSET_HALO1_PV_GAME_TIME);
         int tick = time_ptr ? pre_read<int>(time_ptr + 12, -1) : -1;
+
+        int id = ClientId(base);
+        bool log_first_input[TickLink::kMaxPlayers]{};
+        if (id == 0) {
+            uint64_t now = GetTickCount64();
+            {
+                std::lock_guard<std::mutex> lock(s_mutex);
+                SyncGenerationLocked(base);
+                for (int player = 1; player < TickLink::kMaxPlayers; ++player) {
+                    const uint8_t* action = s_host_link.Action(player, now);
+                    if (!action)
+                        continue;
+                    std::memcpy(slots + TickLink::kActionSize * player, action, TickLink::kActionSize);
+                    *mask |= (1u << player);
+                    if (player >= 2) {
+                        s_tick_extras.mask |= (1u << player);
+                        std::memcpy(s_tick_extras.actions[player - 2], action, TickLink::kActionSize);
+                    }
+                    if (!s_logged_first_input[player]) {
+                        s_logged_first_input[player] = true;
+                        log_first_input[player] = true;
+                    }
+                }
+            }
+            for (int player = 1; player < TickLink::kMaxPlayers; ++player) {
+                if (log_first_input[player])
+                    LOG_INFO("[CT] first input applied for player={} tick={}", player, tick);
+            }
+        } else if (id >= 1) {
+            {
+                std::lock_guard<std::mutex> lock(s_mutex);
+                SyncGenerationLocked(base);
+                for (int player = 2; player < TickLink::kMaxPlayers; ++player) {
+                    if ((s_tick_extras.mask & (1u << player)) == 0)
+                        continue;
+                    std::memcpy(slots + TickLink::kActionSize * player, s_tick_extras.actions[player - 2],
+                                TickLink::kActionSize);
+                    *mask |= (1u << player);
+                    if (!s_logged_first_input[player]) {
+                        s_logged_first_input[player] = true;
+                        log_first_input[player] = true;
+                    }
+                }
+            }
+            for (int player = 2; player < TickLink::kMaxPlayers; ++player) {
+                if (log_first_input[player])
+                    LOG_INFO("[CT] first input applied for player={} tick={}", player, tick);
+            }
+        }
+
         if (tick < 0 || (tick % 150) != 0)
             return ret;
 
@@ -485,7 +610,8 @@ namespace Halo1::Entry::Online {
 
                     for (const auto& pkt : incoming) {
                         TickLink::Ack ack{};
-                        std::memcpy(&ack, pkt.data, sizeof(ack));
+                        if (pkt.size >= static_cast<int>(sizeof(ack)))
+                            std::memcpy(&ack, pkt.data, sizeof(ack));
                         if (!s_host_link.OnAck(pkt.from, pkt.data, static_cast<size_t>(pkt.size), count, now)) {
                             if (now - s_last_reject_ms >= kStatusIntervalMs) {
                                 s_last_reject_ms = now;
@@ -514,7 +640,7 @@ namespace Halo1::Entry::Online {
                         s_last_status_ms = now;
                         log_status = true;
                         st_end = s_host_link.end();
-                        for (int c = 2; c < TickLink::kMaxClients; ++c) {
+                        for (int c = 1; c < TickLink::kMaxClients; ++c) {
                             const auto& p = s_host_link.peer(c);
                             peer_snaps[c].connected = p.connected;
                             peer_snaps[c].next = p.next;
@@ -535,16 +661,17 @@ namespace Halo1::Entry::Online {
                              rejected.magic, rejected.version, rejected.client, rejected.count, TickLink::kVersion, count);
 
                 if (log_partner_warn)
-                    LOG_INFO("[CT] engine partner is client {}, not 1; this case is not supported yet", partner);
+                    LOG_INFO("[CT] engine partner is client {}; every client gets its ticks from the mod's channel, so this makes no difference",
+                             partner);
 
-                for (int c = 2; c < TickLink::kMaxClients; ++c) {
+                for (int c = 1; c < TickLink::kMaxClients; ++c) {
                     if (log_first_ack[c])
                         LOG_INFO("[CT] first ack from client={} next={}", c, first_ack_next[c]);
                 }
 
                 if (log_status) {
                     std::string peers_str;
-                    for (int c = 2; c < TickLink::kMaxClients; ++c) {
+                    for (int c = 1; c < TickLink::kMaxClients; ++c) {
                         if (!peer_snaps[c].connected)
                             continue;
                         char buf[64];
@@ -557,7 +684,7 @@ namespace Halo1::Entry::Online {
                 return;
             }
 
-            if (id >= 2) {
+            if (id >= 1) {
                 uint64_t host_id = *reinterpret_cast<uint64_t*>(base + OFFSET_HALO1_PV_COOP_HOST_ID);
                 uint64_t mm_done = s_matchmake_done_ms.load(std::memory_order_acquire);
                 int engine_queue = *reinterpret_cast<int*>(base + OFFSET_HALO1_PV_COOP_CLIENT_QUEUE + 8);
@@ -609,7 +736,8 @@ namespace Halo1::Entry::Online {
                         silence_ms = now - heard;
                     }
 
-                    if (s_client_link.started() && !session_exists && mm_done != 0 &&
+                    // Client 1 is started by the engine; only extra clients need Request_StartGame.
+                    if (id >= 2 && s_client_link.started() && !session_exists && mm_done != 0 &&
                         now >= mm_done && now - mm_done >= kStartDelayMs && !s_start_fired.load()) {
                         s_start_fired = true;
                         fire_start = true;

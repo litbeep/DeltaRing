@@ -34,11 +34,11 @@ With three or more players use the mission list, not Quickstart: Quickstart has 
 The mission list opens on the mission played last, so go `LEFT` nine times first (it stops at mission 1).
 
 **Halo 1 co-op test:** `h1coop.py` sets the player count on every copy, starts a chosen mission, prints one line per second, and at the end compares the
-random seed and all player positions of the copies every 150 ticks. Equal lines mean equal worlds. From `scratch\bench`:
+random seed and all player positions of the copies every 150 ticks. Equal lines mean equal worlds. It also prints how far each player walked: with `move=` on one copy only, only that player should. From `scratch\bench`:
 ```
-uv run --no-project python h1coop.py mission=7 seconds=60 move=0,1     # 3 copies, two of them walking and shooting
-uv run --no-project python h1coop.py stock mission=7                   # plain two-player co-op with 2 copies
-uv run --no-project python h1coop.py again mission=2                   # second mission in the same session, after `send 0 "engine exit"`
+uv run --no-project python h1coop.py mission=7 seconds=75 ticks=1600 move=0,1,2   # 3 copies, all walking and shooting
+uv run --no-project python h1coop.py stock mission=7                              # plain two-player co-op with 2 copies
+uv run --no-project python h1coop.py again mission=2                              # second mission in the same session, after `send 0 "engine exit"`
 ```
 
 ## How the copies are kept apart

@@ -307,6 +307,8 @@ const OffsetPatterns kHalo1Patterns[] = {
     {&OFFSET_HALO1_PF_SCRIPT_EVENT_FIRE, 0x189120, Code, {
         At("4C 89 44 24 18 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 E1", 0x0),
         Rel("45 33 C0 8B D0 E8 ?? ?? ?? ?? 48 8B 5C 24 38 48 83 C4 20 5F", 0x6, 0xa, 0x0)}},
+    {&OFFSET_HALO1_PF_COOP_MESSAGE, 0x554b0, Code, {
+        At("4C 8B DC 55 48 81 EC A0 00 00 00 4C 8B 0D ?? ?? ?? ?? 48 8B E9", 0x0)}},
     {&OFFSET_HALO1_PV_COOP_CLIENT_QUEUE, 0x1ba39d8, Data, {
         Rel("48 8B 05 ?? ?? ?? ?? FF 05 ?? ?? ?? ?? 0F 29 B4 24 90 00 00 00 0F 10 08", 0x3, 0x7, 0x0),
         Rel("4C 8B 15 ?? ?? ?? ?? 44 8B 0D ?? ?? ?? ?? 45 85 C9 7E ?? 45 0F B6 F7 49 8D 42 60", 0x3, 0x7, 0x0)}},
@@ -334,6 +336,12 @@ const OffsetPatterns kHalo1Patterns[] = {
     {&OFFSET_HALO1_PV_COOP_SESSIONS, 0x2e3ce50, Data, {
         Rel("48 89 73 18 48 89 73 20 48 89 73 28 48 89 1D ?? ?? ?? ?? EB", 0xf, 0x13, 0x0),
         Rel("4C 8B 74 24 60 48 8B 05 ?? ?? ?? ?? 83 78 18 00 75 ?? 48 8B DE", 0x8, 0xc, 0x0)}},
+    {&OFFSET_HALO1_PV_COOP_TICK_MESSAGE, 0x1b7aa68, Data, {
+        Rel("48 63 1D ?? ?? ?? ?? 48 83 C1 38 E8 ?? ?? ?? ?? 48 8B CB 48 03 C9 48 89 7C C8 08", 0x3, 0x7, 0x0),
+        Rel("48 63 1D ?? ?? ?? ?? 8B 0D ?? ?? ?? ?? BF 01 00 00 00 D3 E7 E8 ?? ?? ?? ?? 48 8B CB", 0x3, 0x7, 0x0)}},
+    {&OFFSET_HALO1_PV_COOP_INPUT, 0x2b226f8, Data, {
+        Rel("89 05 ?? ?? ?? ?? F3 0F 10 41 08 F3 0F 11 05 ?? ?? ?? ?? F3 0F 10 49 04", 0x2, 0x6, 0x0),
+        Rel("8B 05 ?? ?? ?? ?? 89 01 F3 0F 10 05 ?? ?? ?? ?? F3 0F 11 41 08 F3 0F 10 0D", 0x2, 0x6, 0x0)}},
     {&OFFSET_HALO1_PV_COOP_OWNED_PLAYER, 0x1b7b4ac, Data, {
         Rel("F3 44 0F 10 54 24 38 8B 7C 24 30 83 3D ?? ?? ?? ?? 00 0F 8D", 0xd, 0x12, 0x0),
         Rel("40 0F B6 F6 83 3D ?? ?? ?? ?? 00 B8 01 00 00 00 0F 4C F0 EB", 0x6, 0xb, 0x0)}},
