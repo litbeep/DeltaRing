@@ -722,6 +722,17 @@ namespace AlphaRing::Bench {
             return "{\"ok\":true}";
         }
 
+        // hs <script> : runs one script line in the current Halo CE mission.
+        static std::string HandleScript(const std::string& line) {
+            CGameEngine* engine = g_ppGameEngine ? GameEngine() : nullptr;
+            if (!engine || !engine->table || !MCC::IsInGame()) return "{\"ok\":false,\"error\":\"not_in_game\"}";
+            const size_t space = line.find_first_of(" \t", line.find("hs"));
+            const size_t start = space == std::string::npos ? space : line.find_first_not_of(" \t", space);
+            if (start == std::string::npos) return "{\"ok\":false,\"error\":\"bad_argument\"}";
+            engine->execute_command("HS: %s", line.c_str() + start);
+            return "{\"ok\":true}";
+        }
+
         // h1 : what Halo 1's simulation holds right now. A rising tick means the world moves.
         static std::string HandleHalo1() {
             HMODULE module = nullptr;
@@ -785,6 +796,7 @@ namespace AlphaRing::Bench {
             if (args[0] == "split") return HandleSplit(args);
             if (args[0] == "h1") return HandleHalo1();
             if (args[0] == "engine") return HandleEngine(args);
+            if (args[0] == "hs") return HandleScript(line);
             return "{\"ok\":false,\"error\":\"unknown_command\"}";
         }
 

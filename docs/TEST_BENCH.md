@@ -23,6 +23,7 @@ so the loop is: `scratch\build.cmd` (builds and runs the tests), `down`, `up`. L
 - `split count=2`: two players on this copy in split-screen, each with a virtual controller (1 = back to one). At the menus only.
 - `coop count=3`: overrides the Halo 1 player count, which is automatic otherwise (0 = automatic, 2 = leave the game alone, 3 or 4 = that many). Set it on every copy before the mission; without arguments it shows it.
 - `h1`: what Halo 1's simulation holds: tick, players, bodies, positions, engine client number, tick queue, and the mod's tick channel (`link`).
+- `hs (unit_kill (player0))`: runs one script line in the current Halo 1 mission, also the map's own scripts such as `(cutscene_map)`. For one copy only: the others don't hear of it, so online the worlds drift apart.
 - `engine exit|restart|checkpoint`: what the pause menu offers. The menu itself does not open on the hidden desktop. Send `exit` only in a mission: from the menu it is kept and breaks the next one.
 
 `drive.py` plays a list of steps. First Halo 1 mission on Easy, from the main menu:
@@ -43,6 +44,11 @@ uv run --no-project python h1coop.py stock mission=7                            
 uv run --no-project python h1coop.py again mission=2                              # second mission in the same session, after `send 0 "engine exit"`
 ```
 
+**Missions with 3-4 players on one screen:** `regroup.py` plays mission openings on copies that are not connected (`bench.ps1 up -Count 3 -NoJoin`), one mission per copy side by side, and prints how far each player is from the nearest other one.
+```
+uv run --no-project python regroup.py missions=3,5,6 players=4 seconds=70
+uv run --no-project python regroup.py missions=4,9,10 seconds=55 "hs=4:(cutscene_map)/9:(cutscene_captain)/10:(x70_bridge)"   # and a later cutscene
+```
 ## How the copies are kept apart
 All of it is off unless `DR_BENCH_PORT` is set, which only `bench.ps1` does.
 

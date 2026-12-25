@@ -75,6 +75,41 @@ const OffsetPatterns kHalo1Patterns[] = {
     {&OFFSET_HALO1_PF_PLAYER_MOVE_BESIDE, 0xad2fbc, Code, {
         At("48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 48 8B 05 ?? ?? ?? ?? 8B EA", 0x0),
         Rel("49 81 C0 90 00 00 00 4D 03 C1 44 3B CD 4C 0F 44 C0 E8 ?? ?? ?? ??", 0x12, 0x16, 0x0)}},
+    {&OFFSET_HALO1_PF_SCRIPT_TELEPORT, 0xc57b9c, Code, {
+        At("83 F9 FF 0F 84 ?? ?? ?? ?? 48 8B C4 48 89 58 18 55 56 57 41 54", 0x0),
+        Rel("48 83 EC 20 41 B0 01 8B D9 E8 ?? ?? ?? ?? 8B CB 48 83 C4 20", 0xa, 0xe, 0x0)}},
+    {&OFFSET_HALO1_PF_SCRIPT_TELEPORT_VOLUME, 0xc57200, Code, {
+        At("48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 56 48 83 EC 20 48 8B 1D ?? ?? ?? ?? 0F B7 EA", 0x0)}},
+    {&OFFSET_HALO1_PF_SCRIPT_ENTER_VEHICLE, 0xb062c4, Code, {
+        At("48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 54 41 55 41 56 41 57 48 83 EC 20 49 83 CF FF", 0x0)}},
+    {&OFFSET_HALO1_PF_SCRIPT_LOAD_VEHICLE, 0xb067ac, Code, {
+        At("48 89 5C 24 20 55 56 57 41 54 41 55 41 56 41 57 48 81 EC 80 00 00 00 48 8B 05", 0x0),
+        Rel("41 8B 09 E8 ?? ?? ?? ?? 66 89 44 24 30 8B CB 8B 54 24 30 E8", 0x4, 0x8, 0x0)}},
+    {&OFFSET_HALO1_PF_SCRIPT_EXIT_VEHICLE, 0xb06ec8, Code, {
+        At("48 83 EC 28 41 83 CB FF 41 3B CB 74 ?? 0F B7 D1 41 BA D8 00 00 00", 0x0)}},
+    {&OFFSET_HALO1_PF_SCRIPT_SUSPEND, 0xb064b0, Code, {
+        At("83 F9 FF 0F 84 ?? ?? ?? ?? 48 89 5C 24 08 48 89 7C 24 10 48 8B 1D", 0x0)}},
+    {&OFFSET_HALO1_PF_UNIT_PLACE_AT, 0xbb019c, Code, {
+        At("48 8B C4 48 89 58 20 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 08 FB FF FF", 0x0),
+        Rel("F3 41 0F 58 47 08 F3 0F 11 44 24 58 E8 ?? ?? ?? ?? 40 8A F0", 0xd, 0x11, 0x0)}},
+    {&OFFSET_HALO1_PF_TRIGGER_CONTAINS, 0xb720a0, Code, {
+        At("48 83 EC 78 48 8B 05 ?? ?? ?? ?? 45 33 D2 4C 8B DA 45 8B C2", 0x0),
+        Rel("49 03 D1 41 83 F9 FF 48 0F 44 D0 E8 ?? ?? ?? ?? 48 83 C4 28", 0xc, 0x10, 0x0)}},
+    {&OFFSET_HALO1_PF_COLLISION_RAY, 0xb913fc, Code, {
+        At("48 8B C4 48 89 58 20 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 F8 FB FF FF", 0x0),
+        Rel("F3 0F 11 44 24 38 E8 ?? ?? ?? ?? 48 8B 4C 24 40 48 33 CC E8", 0x7, 0xb, 0x0)}},
+    {&OFFSET_HALO1_PV_SCENARIO, 0x1c55c78, Data, {
+        Rel("48 8B 05 ?? ?? ?? ?? 48 8B D5 48 63 80 30 04 00 00 85 C0 74", 0x3, 0x7, 0x0),
+        Rel("48 8B 0D ?? ?? ?? ?? 33 D2 4C 63 81 7C 03 00 00 45 85 C0 74", 0x3, 0x7, 0x0)}},
+    {&OFFSET_HALO1_PV_TAG_DATA, 0x2d9ce10, Data, {
+        Rel("48 8B 2D ?? ?? ?? ?? 0F 1F 80 00 00 00 00 49 63 C2 41 FF C2", 0x3, 0x7, 0x0),
+        Rel("4C 8B 0D ?? ?? ?? ?? 48 C1 E0 05 4A 63 54 10 14 33 C0 85 D2", 0x3, 0x7, 0x0)}},
+    {&OFFSET_HALO1_PV_TAG_DATA_ADDRESS, 0x2ea3410, Data, {
+        Rel("48 8B 35 ?? ?? ?? ?? 48 8B 2D ?? ?? ?? ?? 0F 1F 80 00 00 00 00 49 63 C2", 0x3, 0x7, 0x0),
+        Rel("48 2B 05 ?? ?? ?? ?? 48 03 05 ?? ?? ?? ?? 8B 00 24 03 3C 02 0F 95 C0 EB", 0x3, 0x7, 0x0)}},
+    {&OFFSET_HALO1_PV_GAME_ENGINE, 0x2e9f820, Data, {
+        Rel("C1 E8 02 24 01 75 ?? 48 83 3D ?? ?? ?? ?? 00 75 ?? B8 01 00 00 00", 0xa, 0xf, 0x0),
+        Rel("48 8B 05 ?? ?? ?? ?? 48 85 C0 74 ?? 48 8B 40 10 48 85 C0 74 ?? FF D0", 0x3, 0x7, 0x0)}},
     {&OFFSET_HALO1_PF_SPLIT_GRID, 0xac4108, Code, {
         At("48 89 5C 24 08 BB 01 00 00 00 4D 8B D8 44 8B CB", 0x0),
         Rel("E8 ?? ?? ?? ?? 44 8B 5C 24 58 41 8B C3 0F AF 44 24 50 3B C3", 0x1, 0x5, 0x0)}},

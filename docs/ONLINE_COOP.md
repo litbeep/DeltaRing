@@ -4,7 +4,7 @@ Addresses are for MCC 1.3528.0.0. "Read" means read in the shipping binary, "mea
 Names of Halo 1 functions come from the symbols of the 2011 Xbox 360 Anniversary build.
 
 **State:** in Halo CE three machines play one mission together, without any setting: they start at the same moment, all three controllers work, all three simulate the same world, and they leave together.
-Split-screen and online work together: two machines, one of them (either one) with two players on a shared screen, play with three. Halo 2 is not working with 3 yet.
+Split-screen and online work together: two machines, one of them (either one) with two players on a shared screen, play with three, and both with two play with four. The missions keep players 3 and 4 with the group. Halo 2 is not working with 3 yet.
 Everything was tested on one PC with hidden copies, never over the internet.
 
 ## How Halo CE co-op works (read)
@@ -66,13 +66,26 @@ Simulated, 40 s late join: caught up in 1 to 5 s with up to 5 % packet loss and 
 MCC's `network_send` is the unreliable call (at most 1196 bytes), `network_send_direct` the reliable one (at most 15360). The last argument of all three calls is a channel number; the engine uses 1002 and 1009, MCC 103.
 Packets on a channel nobody reads pile up in memory, so the mod only sends to machines that spoke first.
 
-## What the missions do with a third player (measured)
+## Missions with 3-4 players (`src/mcc/module/entry/halo1/regroup.cpp`)
+Applies to 3-4 players in split-screen, online and mixed. With two players every hook passes straight through.
 
-- **Scripts move two players.** They address `(list_get (players) 0)` and `1`. The list (`0xC56F98`) seems to come out in reverse order, so with three players the host is left out: in The Library it stays in the cutscene
-  room. `src/mcc/module/entry/halo1/hotjoin.cpp` already knows how to put a player beside a teammate.
-- **Two starting places per mission.** In "Halo" player 3 gets a body when someone steps off one of them. In "The Truth and Reconciliation" it started outside the dropship.
-- **Losing any machine ends the mission for all** after about 14 s, as stock co-op does when the partner is lost. The handler is `0x55C40`.
+**Why it's needed (read from all ten map files, measured on the bench):**
+- The scripts teleport, seat and freeze only `(list_get (players) 0)` and `1`. The list (`0xC56F98`) holds the players with a body, last player record first, so with three players the host's first player is left out. Without the fix: Assault on the
+  Control Room left them in the hidden cutscene room, and respawns brought the others there too; 343 Guilty Spark left one player in the dropship.
+- Every mission has two starting places (scenario `+0x354`), so player 3 had no body until someone walked off one.
 
+**What the mod does.** `(players)` 1 is the anchor, everybody after it an extra. All decisions come from simulation state and nothing is remembered between ticks, so all machines agree and checkpoints need no handling.
+- **Teleport** (`0xC57B9C`, script function `0xB196D0`): when a script moves the anchor, the extras get the same call. The engine's own placement (`0xAD2FBC` -> `0xAD2920` -> `0xBB019C`) keeps bodies out of walls and out of each other. The mod then checks that the
+  spot is in sight of the anchor, on ground that is not a vehicle, and in no trigger volume the anchor isn't in; otherwise it looks for a better one 0.7 to 1.6 units around the anchor. `volume_teleport_players_not_inside` (`0xC57200`) moves everybody by itself.
+- **Seats** (`0xB062C4`, `0xB067AC`): extras get a seat in the anchor's pelican. A player's model has sitting animations for the two front seats only, looked up by seat name while sitting down, so for that call a back seat carries the front one's name.
+- **Getting out** (`0xB06EC8`): from a back seat a player steps out inside the pelican and is flown off. They stay seated until the front riders are out, then `Update` puts them beside a teammate.
+- **Freezing** (`0xB064B0`): extras are frozen with the anchor; unfreezing one player unfreezes all.
+- **Spawning:** with both starting places taken, or the picked one more than 10 units from every teammate, a player gets their body beside a teammate (through the chooser hooks in `hotjoin.cpp`).
+
+Each action logs one `[RG]` line.
+
+**Limits:** scripts that test or hurt one certain player (some explosions and kill zones) still know two. If every other player on board dies during a dropship ride, the one in the back seat still steps out inside it. In The Silent Cartographer the two dropships land
+about 7 units apart, as the script wants. Losing a machine still ends the mission for everybody after about 14 s ("Connection interrupted"), as in plain two-player play; the handler is `0x55C40`.
 ## Halo 2 (read; one failed run)
 
 - `synchronous-update` carries 16 players and 17 machines, `synchronous-actions` 4 players per machine, so three machines should fit.

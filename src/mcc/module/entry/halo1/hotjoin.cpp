@@ -182,7 +182,9 @@ namespace Halo1::Entry::HotJoin {
     }
 
     Halo1Entry(entry_update, OFFSET_HALO1_PF_PLAYERS_UPDATE, void, players_update, void* state) {
-        if (s_active) Update(entry_update.m_target - entry_update.m_offset);
+        __int64 module = entry_update.m_target - entry_update.m_offset;
+        if (s_active) Update(module);
+        Regroup::Update(module);
         ((players_update_t)entry_update.m_pOriginal)(state);
     }
 
@@ -191,9 +193,17 @@ namespace Halo1::Entry::HotJoin {
     thread_local const Spawn* t_spawn = nullptr;
     thread_local bool t_spot_taken = false; // the spawn going on took that spot
     char s_start[0x34];
+    thread_local Spawn t_beside;           // instead of a starting place: a spot by a teammate (regroup.cpp)
+    thread_local bool t_regrouped = false; // the spawn going on was given it
 
     Halo1Entry(entry_choose_start, OFFSET_HALO1_PF_CHOOSE_START_LOCATION, short, choose_start, int player) {
-        return t_spawn ? 0 : ((choose_start_t)entry_choose_start.m_pOriginal)(player);
+        if (t_spawn) return 0;
+        short best = ((choose_start_t)entry_choose_start.m_pOriginal)(player);
+        __int64 module = entry_choose_start.m_target - entry_choose_start.m_offset;
+        if (!Regroup::StartSpot(module, player, s_active ? Joined() : 0, best, &t_beside.at.x)) return best;
+        t_spawn = &t_beside;
+        t_regrouped = true;
+        return 0;
     }
 
     Halo1Entry(entry_start, OFFSET_HALO1_PF_START_LOCATION, char*, start_location, short index) {
@@ -221,19 +231,27 @@ namespace Halo1::Entry::HotJoin {
     // Players who aren't in the mission don't spawn, and one who joined comes in at a teammate's spot if there is one.
     Halo1Entry(entry_spawn, OFFSET_HALO1_PF_PLAYER_SPAWN, void, player_spawn, int player) {
         auto original = (player_spawn_t)entry_spawn.m_pOriginal;
-        if (!s_active) return original(player);
         __int64 module = entry_spawn.m_target - entry_spawn.m_offset;
-        char* globals = Globals(module);
+        char* globals = s_active ? Globals(module) : nullptr;
         int local = globals ? LocalIndex(globals, player) : -1;
-        int joined = Joined();
-        if (local >= joined) return;
         Spawn spawn;
-        bool at_spot = local >= 0 && s_place[local] > 0 && Spot(module, globals, local, joined, &spawn);
+        bool at_spot = false;
+        if (s_active) {
+            int joined = Joined();
+            if (local >= joined) return;
+            at_spot = local >= 0 && s_place[local] > 0 && Spot(module, globals, local, joined, &spawn);
+        }
+        const Spawn* outer_spawn = t_spawn;
+        bool outer_regrouped = t_regrouped;
         t_spawn = at_spot ? &spawn : nullptr;
-        t_spot_taken = false;
+        t_spot_taken = t_regrouped = false;
         original(player);
-        t_spawn = nullptr;
-        if (t_spot_taken && Unit(globals, local) != -1) s_place[local] = 0; // where Place would have moved them
+        bool regrouped = t_regrouped;
+        t_spawn = outer_spawn;
+        t_regrouped = outer_regrouped;
+        if (regrouped) Regroup::Settle(module, player);
+        // where Place would have moved them
+        if ((t_spot_taken || regrouped) && local >= 0 && Unit(globals, local) != -1) s_place[local] = 0;
     }
 
     bool Available() { return entry_feature->Available(); }

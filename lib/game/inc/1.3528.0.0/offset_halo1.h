@@ -35,6 +35,21 @@ DefOffset(OFFSET_HALO1_PF_OBJECT_SET_POSITION, 0xB359E8) // void (int object, po
 DefOffset(OFFSET_HALO1_PF_OBJECT_TELEPORTED, 0xBA83EC) // void (int object) - what object_teleport resets after the move
 DefOffset(OFFSET_HALO1_PF_PLAYER_MOVE_BESIDE, 0xAD2FBC) // bool (int player, int other, void*) - moves a just-spawned player's unit beside another player (the co-op respawn, players_update 0xAD058F); true when it did
 
+// missions with 3-4 players (module/entry/halo1/regroup.cpp); the first six are what script functions call, only they do
+DefOffset(OFFSET_HALO1_PF_SCRIPT_TELEPORT, 0xC57B9C) // void (int object, short flag, char move) - object_teleport, and object_set_facing with move 0
+DefOffset(OFFSET_HALO1_PF_SCRIPT_TELEPORT_VOLUME, 0xC57200) // void (short volume, short flag) - volume_teleport_players_not_inside: every player, through the above
+DefOffset(OFFSET_HALO1_PF_SCRIPT_ENTER_VEHICLE, 0xB062C4) // void (int unit, int vehicle, const char* seat) - unit_enter_vehicle; nothing when the seat is taken
+DefOffset(OFFSET_HALO1_PF_SCRIPT_LOAD_VEHICLE, 0xB067AC) // short (int vehicle, const char* seats, int object_list) - vehicle_load_magic
+DefOffset(OFFSET_HALO1_PF_SCRIPT_EXIT_VEHICLE, 0xB06EC8) // void (int unit) - unit_exit_vehicle
+DefOffset(OFFSET_HALO1_PF_SCRIPT_SUSPEND, 0xB064B0) // void (int unit, char on) - unit_suspended
+DefOffset(OFFSET_HALO1_PF_UNIT_PLACE_AT, 0xBB019C) // char (int unit, int beside, float* point, int64, float spread, char, int64, char) - moves the unit there if a body fits and, with beside, sees it; unit -1 only tests
+DefOffset(OFFSET_HALO1_PF_TRIGGER_CONTAINS, 0xB720A0) // char (short trigger_volume, float* point)
+DefOffset(OFFSET_HALO1_PF_COLLISION_RAY, 0xB913FC) // char (int flags, float* from, float* vector, int ignore_object, void* result) - fraction at +0x14, object hit at +0x38
+DefOffset(OFFSET_HALO1_PV_SCENARIO, 0x1C55C78) // scenario*, trigger volume count at +0x360
+DefOffset(OFFSET_HALO1_PV_TAG_DATA, 0x2D9CE10) // char* - a block in a tag is at this + its address - the next
+DefOffset(OFFSET_HALO1_PV_TAG_DATA_ADDRESS, 0x2EA3410) // int64
+DefOffset(OFFSET_HALO1_PV_GAME_ENGINE, 0x2E9F820) // the multiplayer game engine*, null in a campaign
+
 // Left/Right split screen (mcc/splitscreen/LeftRight)
 DefOffset(OFFSET_HALO1_PF_SPLIT_GRID, 0xAC4108) // void (int views, int* columns, int* rows) - the window grid, rows first
 DefOffset(OFFSET_HALO1_PF_SPLIT_WINDOW, 0xAC4154) // void (int view, int views, short rect[4], short copy[4]) - a view's window
