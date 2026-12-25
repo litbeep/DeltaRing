@@ -6,3 +6,4 @@ vcpkg/
 vcpkg_installed/
 .claude/
 __pycache__/
+/scratch
