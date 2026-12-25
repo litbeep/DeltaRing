@@ -34,6 +34,8 @@ namespace Halo1::Entry {
             int next = 0;
             int waiting = 0;
             int desync_tick = -1;
+            int players = 0;
+            int ready = 0;
             bool active = false;
             bool started = false;
         };

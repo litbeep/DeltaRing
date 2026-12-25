@@ -10,9 +10,12 @@
 // Unreliable packet protocol and resend window for Halo 1 lockstep ticks.
 namespace MCC::Online::TickLink {
     constexpr uint32_t kMagic = 0x43544944;
-    constexpr uint8_t kVersion = 2;
+    constexpr uint8_t kVersion = 3;
     constexpr uint8_t kKindAck = 1;
     constexpr uint8_t kKindTicks = 2;
+    constexpr uint8_t kAckReady = 1;
+    constexpr uint8_t kTicksStarted = 1;
+    constexpr uint8_t kTicksLeaving = 2;
     constexpr int kMaxPacket = 1196;
     constexpr int kTicksPerPacket = 5;
     constexpr int kMaxPlayers = 4;
@@ -21,10 +24,14 @@ namespace MCC::Online::TickLink {
     constexpr int kWindow = 120;
     constexpr int kPacketsPerCall = 4;
     constexpr int kMaxClients = 4;
+    constexpr int kCaughtUp = 32;
+    constexpr int kMaxBehind = 64;
     constexpr uint64_t kResendMs = 500;
     constexpr uint64_t kIdleMs = 500;
+    constexpr uint64_t kLeaveMs = 50;
     constexpr uint64_t kAckMs = 100;
     constexpr uint64_t kPeerTimeoutMs = 10000;
+    constexpr uint64_t kMaxWaitMs = 10000;
 
     // The first 108 bytes are the engine's record; "time" carries the simulation seed.
     struct Tick {
@@ -54,7 +61,8 @@ namespace MCC::Online::TickLink {
         int32_t next;
         uint32_t seq;
         uint8_t inputs;
-        uint8_t pad[3];
+        uint8_t flags;
+        uint16_t backlog;
     };
 
     // host -> client, 16 bytes + ticks
@@ -63,7 +71,7 @@ namespace MCC::Online::TickLink {
         uint8_t version;
         uint8_t kind;
         uint8_t ticks;
-        uint8_t started;
+        uint8_t flags;
         uint32_t nonce;
         int32_t first;
     };
@@ -91,6 +99,12 @@ namespace MCC::Online::TickLink {
             uint64_t sent = 0;
             bool connected = false;
             bool has_sent = false;
+            bool ready = false;
+            int backlog = 0;
+            bool follows = false;
+            bool waiting = false;
+            uint64_t wait_since = 0;
+            int wait_pos = 0;
         };
 
         void Reset() {
@@ -157,6 +171,12 @@ namespace MCC::Online::TickLink {
                 p.progress = now;
                 p.has_sent = false;
                 p.connected = true;
+                p.ready = (ack.flags & kAckReady) != 0;
+                p.backlog = ack.backlog;
+                p.follows = false;
+                p.waiting = false;
+                p.wait_since = 0;
+                p.wait_pos = 0;
                 ApplyActions(ack.client, list, ack.inputs);
                 return true;
             }
@@ -166,9 +186,11 @@ namespace MCC::Online::TickLink {
                 p.next = ack.next;
                 p.progress = now;
             }
-            // Wrap-safe sequence check so overtaken packets cannot restore an older action.
+            // Wrap-safe sequence check so overtaken packets cannot restore an older action or flag.
             if (static_cast<int32_t>(ack.seq - p.seq) > 0) {
                 p.seq = ack.seq;
+                p.ready = (ack.flags & kAckReady) != 0;
+                p.backlog = ack.backlog;
                 ApplyActions(ack.client, list, ack.inputs);
             }
             return true;
@@ -188,9 +210,68 @@ namespace MCC::Online::TickLink {
             return slot.bytes;
         }
 
-        template<class Send>
-        void Service(uint64_t now, bool started, Send&& send) {
+        int ReadyCount(uint64_t now) const {
+            int count = 0;
+            for (const Peer& p : peers_) {
+                if (!p.connected)
+                    continue;
+                if (now >= p.heard && now - p.heard > kPeerTimeoutMs)
+                    continue;
+                if (p.ready)
+                    ++count;
+            }
+            return count;
+        }
+
+        bool ShouldWait(uint64_t now) {
+            bool wait = false;
             int stream_end = end();
+            for (Peer& p : peers_) {
+                if (!p.connected || !p.ready ||
+                    (now >= p.heard && now - p.heard > kPeerTimeoutMs)) {
+                    p.follows = false;
+                    p.waiting = false;
+                    continue;
+                }
+
+                int pos = p.next - p.backlog;
+                int behind = stream_end - pos;
+                if (!p.follows) {
+                    if (behind < kCaughtUp) {
+                        p.follows = true;
+                    } else {
+                        p.waiting = false;
+                        continue;
+                    }
+                }
+
+                if (behind < kMaxBehind) {
+                    p.waiting = false;
+                    continue;
+                }
+
+                if (!p.waiting || pos > p.wait_pos) {
+                    p.waiting = true;
+                    p.wait_since = now;
+                    p.wait_pos = pos;
+                    wait = true;
+                } else if (now >= p.wait_since && now - p.wait_since >= kMaxWaitMs) {
+                    // Stop waiting on a stalled peer until it catches up again.
+                    p.follows = false;
+                    p.waiting = false;
+                } else {
+                    wait = true;
+                }
+            }
+            return wait;
+        }
+
+        template<class Send>
+        void Service(uint64_t now, bool started, bool leaving, Send&& send) {
+            int stream_end = end();
+            uint8_t flags = static_cast<uint8_t>((started ? kTicksStarted : 0) |
+                                                 (leaving ? kTicksLeaving : 0));
+            uint64_t idle_ms = leaving ? kLeaveMs : kIdleMs;
             for (Peer& p : peers_) {
                 if (!p.connected)
                     continue;
@@ -221,7 +302,7 @@ namespace MCC::Online::TickLink {
                         h.version = kVersion;
                         h.kind = kKindTicks;
                         h.ticks = static_cast<uint8_t>(count);
-                        h.started = started ? 1 : 0;
+                        h.flags = flags;
                         h.nonce = p.nonce;
                         h.first = first;
                         std::memcpy(buf, &h, sizeof(h));
@@ -242,13 +323,13 @@ namespace MCC::Online::TickLink {
                     }
                 }
 
-                if (!sent_now && (!p.has_sent || (now >= p.sent && now - p.sent >= kIdleMs))) {
+                if (!sent_now && (!p.has_sent || (now >= p.sent && now - p.sent >= idle_ms))) {
                     Header h{};
                     h.magic = kMagic;
                     h.version = kVersion;
                     h.kind = kKindTicks;
                     h.ticks = 0;
-                    h.started = started ? 1 : 0;
+                    h.flags = flags;
                     h.nonce = p.nonce;
                     h.first = p.next;
                     send(p.id, &h, static_cast<int>(sizeof(h)));
@@ -306,6 +387,8 @@ namespace MCC::Online::TickLink {
             next_ = next;
             seq_ = 0;
             started_ = false;
+            leaving_ = false;
+            ready_ = false;
             heard_ = 0;
             sent_ = 0;
             has_sent_ = false;
@@ -335,7 +418,9 @@ namespace MCC::Online::TickLink {
                 size != sizeof(Header) + static_cast<size_t>(h.ticks) * sizeof(Tick))
                 return false;
 
-            started_ = h.started != 0;
+            started_ = (h.flags & kTicksStarted) != 0;
+            if (h.flags & kTicksLeaving)
+                leaving_ = true;
             heard_ = now;
 
             const auto* bytes = static_cast<const uint8_t*>(data);
@@ -365,12 +450,12 @@ namespace MCC::Online::TickLink {
         }
 
         template<class Send>
-        void Service(uint64_t now, int client, int count, Send&& send) {
+        void Service(uint64_t now, int client, int count, bool ready, Send&& send) {
             bool tick_due = dirty_;
-            // The clock behind `now` steps in ~16 ms increments, capping input updates to ~64 packets/s.
-            bool action_due = action_dirty_ && (!has_sent_ || now != sent_);
+            // The clock behind `now` steps in ~16 ms increments, capping input and ready updates to ~64 packets/s.
+            bool change_due = (action_dirty_ || ready != ready_) && (!has_sent_ || now != sent_);
             bool timer_due = !has_sent_ || (now >= sent_ && now - sent_ >= kAckMs);
-            if (!tick_due && !action_due && !timer_due)
+            if (!tick_due && !change_due && !timer_due)
                 return;
 
             uint8_t buf[sizeof(Ack) + kMaxPlayers * sizeof(Input)];
@@ -396,9 +481,12 @@ namespace MCC::Online::TickLink {
             ack.next = next_;
             ack.seq = ++seq_;
             ack.inputs = input_count;
+            ack.flags = ready ? kAckReady : 0;
+            ack.backlog = static_cast<uint16_t>((std::min)(queue_.size(), size_t{65535}));
             std::memcpy(buf, &ack, sizeof(ack));
             send(buf, static_cast<int>(sizeof(Ack) + static_cast<size_t>(input_count) * sizeof(Input)));
 
+            ready_ = ready;
             dirty_ = false;
             action_dirty_ = false;
             sent_ = now;
@@ -406,6 +494,7 @@ namespace MCC::Online::TickLink {
         }
 
         bool started() const { return started_; }
+        bool leaving() const { return leaving_; }
         int next() const { return next_; }
         size_t waiting() const { return queue_.size(); }
         uint64_t heard() const { return heard_; }
@@ -423,6 +512,8 @@ namespace MCC::Online::TickLink {
         int next_ = 0;
         uint32_t seq_ = 0;
         bool started_ = false;
+        bool leaving_ = false;
+        bool ready_ = false;
         uint64_t heard_ = 0;
         uint64_t sent_ = 0;
         bool has_sent_ = false;

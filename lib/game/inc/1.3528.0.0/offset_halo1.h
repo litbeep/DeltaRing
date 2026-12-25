@@ -136,5 +136,9 @@ DefOffset(OFFSET_HALO1_PV_COOP_SESSIONS, 0x2E3CE50) // session holder pointer
 DefOffset(OFFSET_HALO1_PV_COOP_TICK_MESSAGE, 0x1B7AA68) // int: message id of the host's ticks
 DefOffset(OFFSET_HALO1_PV_COOP_INPUT, 0x2B226F8) // uint8_t[48]: this client's own action, before it's sent
 DefOffset(OFFSET_HALO1_PV_COOP_OWNED_PLAYER, 0x1B7B4AC) // int32_t: local-player selector
+DefOffset(OFFSET_HALO1_PV_COOP_GAME_OPTIONS, 0x2B406C0) // MCC's launch options: int game mode at +12 (1 = campaign), int machine count at +232
+DefOffset(OFFSET_HALO1_PV_COOP_READY, 0x2B2101B) // byte: host: client 1 has loaded the mission; client: this machine has
+DefOffset(OFFSET_HALO1_PV_COOP_FLOW, 0x2E3B468) // byte: 0 = the host runs no ticks this frame, because client 1 is too far behind
+DefOffset(OFFSET_HALO1_PV_COOP_QUIT, 0x2E3B824) // byte: leave the mission (set by the pause menu and by the partner's quit event)
 DefOffset(OFFSET_HALO1_PV_GAME_TIME, 0x2E9FD68) // game time globals*; int tick at +12
 DefOffset(OFFSET_HALO1_PV_RANDOM_SEED, 0x2EA74F8) // uint32_t: simulation random seed

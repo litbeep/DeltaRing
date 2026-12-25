@@ -41,7 +41,8 @@ static void FillAction(uint8_t (&out)[Link::kActionSize], uint8_t player, uint32
 }
 
 static std::vector<uint8_t> BuildAck(uint8_t client, uint8_t count, uint32_t nonce, int32_t next,
-                                     uint32_t seq, const std::vector<Link::Input>& inputs) {
+                                     uint32_t seq, const std::vector<Link::Input>& inputs,
+                                     uint8_t flags = 0, uint16_t backlog = 0) {
     Link::Ack ack{};
     ack.magic = Link::kMagic;
     ack.version = Link::kVersion;
@@ -52,6 +53,8 @@ static std::vector<uint8_t> BuildAck(uint8_t client, uint8_t count, uint32_t non
     ack.next = next;
     ack.seq = seq;
     ack.inputs = static_cast<uint8_t>(inputs.size());
+    ack.flags = flags;
+    ack.backlog = backlog;
 
     std::vector<uint8_t> buf(sizeof(Link::Ack) + inputs.size() * sizeof(Link::Input));
     std::memcpy(buf.data(), &ack, sizeof(ack));
@@ -169,7 +172,7 @@ static void TestLossyLateJoin() {
                 client.OnTicks(data, size, now);
             });
 
-        host.Service(now, true, [&](uint64_t, const void* data, int size) {
+        host.Service(now, true, false, [&](uint64_t, const void* data, int size) {
             if (size >= static_cast<int>(sizeof(Link::Header))) {
                 Link::Header h{};
                 std::memcpy(&h, data, sizeof(h));
@@ -185,7 +188,7 @@ static void TestLossyLateJoin() {
         });
 
         if (now >= kJoinAtMs) {
-            client.Service(now, kClient, kCount, [&](const void* data, int size) {
+            client.Service(now, kClient, kCount, true, [&](const void* data, int size) {
                 net.Send(now, kClientId, true, data, size);
             });
         }
@@ -246,10 +249,10 @@ static void TestNoLossCatchUpSpeed(uint64_t min_delay, uint64_t max_delay, uint6
                 client.OnTicks(data, size, now);
             });
 
-        client.Service(now, kClient, kCount, [&](const void* data, int size) {
+        client.Service(now, kClient, kCount, true, [&](const void* data, int size) {
             net.Send(now, kClientId, true, data, size);
         });
-        host.Service(now, true, [&](uint64_t, const void* data, int size) {
+        host.Service(now, true, false, [&](uint64_t, const void* data, int size) {
             net.Send(now, 1, false, data, size);
         });
 
@@ -293,10 +296,10 @@ static void TestHighRttDoesNotRepeatWindow() {
                 client.OnTicks(data, size, now);
             });
 
-        client.Service(now, kClient, kCount, [&](const void* data, int size) {
+        client.Service(now, kClient, kCount, true, [&](const void* data, int size) {
             net.Send(now, kClientId, true, data, size);
         });
-        host.Service(now, true, [&](uint64_t, const void* data, int size) {
+        host.Service(now, true, false, [&](uint64_t, const void* data, int size) {
             ticks_sent += CountTicksInPacket(data, size);
             net.Send(now, 1, false, data, size);
         });
@@ -328,36 +331,36 @@ static void TestFirstTickAfterQuietSpellSentOnce() {
         CHECK(host.Push(MakeTick(i)));
 
     // Exchange initial ticks so the peer is caught up and idle.
-    client.Service(0, kClient, kCount, [&](const void* data, int size) {
+    client.Service(0, kClient, kCount, true, [&](const void* data, int size) {
         CHECK(host.OnAck(kClientId, data, size, kCount, 0));
     });
-    host.Service(0, true, [&](uint64_t, const void* data, int size) {
+    host.Service(0, true, false, [&](uint64_t, const void* data, int size) {
         CHECK(client.OnTicks(data, static_cast<size_t>(size), 0));
     });
-    client.Service(16, kClient, kCount, [&](const void* data, int size) {
+    client.Service(16, kClient, kCount, true, [&](const void* data, int size) {
         CHECK(host.OnAck(kClientId, data, size, kCount, 16));
     });
     CHECK(host.peer(kClient).next == 6);
 
     // Quiet spell of several seconds with periodic keepalives.
     for (uint64_t now = 100; now <= 4000; now += 100) {
-        client.Service(now, kClient, kCount, [&](const void* data, int size) {
+        client.Service(now, kClient, kCount, true, [&](const void* data, int size) {
             CHECK(host.OnAck(kClientId, data, size, kCount, now));
         });
-        host.Service(now, true, [&](uint64_t, const void*, int) {});
+        host.Service(now, true, false, [&](uint64_t, const void*, int) {});
     }
 
     // Push a single new tick and service twice back-to-back.
     CHECK(host.Push(MakeTick(6)));
 
     int first_call_ticks = 0;
-    host.Service(4016, true, [&](uint64_t, const void* data, int size) {
+    host.Service(4016, true, false, [&](uint64_t, const void* data, int size) {
         first_call_ticks += CountTicksInPacket(data, size);
     });
     CHECK(first_call_ticks == 1);
 
     int second_call_ticks = 0;
-    host.Service(4032, true, [&](uint64_t, const void* data, int size) {
+    host.Service(4032, true, false, [&](uint64_t, const void* data, int size) {
         second_call_ticks += CountTicksInPacket(data, size);
     });
     CHECK(second_call_ticks == 0);
@@ -398,14 +401,14 @@ static void TestBlackoutAndNonceRestart() {
                 client.OnTicks(data, size, now);
             });
 
-        client.Service(now, kClient, kCount, [&](const void* data, int size) {
+        client.Service(now, kClient, kCount, true, [&](const void* data, int size) {
             if (saved_old_ack.empty() && received >= 10) {
                 const auto* raw = static_cast<const uint8_t*>(data);
                 saved_old_ack.assign(raw, raw + size);
             }
             net.Send(now, kClientId, true, data, size);
         });
-        host.Service(now, true, [&](uint64_t, const void* data, int size) {
+        host.Service(now, true, false, [&](uint64_t, const void* data, int size) {
             if (saved_old_ticks.empty() && CountTicksInPacket(data, size) > 0) {
                 const auto* raw = static_cast<const uint8_t*>(data);
                 saved_old_ticks.assign(raw, raw + size);
@@ -434,7 +437,7 @@ static void TestBlackoutAndNonceRestart() {
     CHECK(client.waiting() == 0);
 
     // Send first ack with the new nonce.
-    client.Service(10000, kClient, kCount, [&](const void* data, int size) {
+    client.Service(10000, kClient, kCount, true, [&](const void* data, int size) {
         CHECK(host.OnAck(kClientId, data, size, kCount, 10000));
     });
     CHECK(host.peer(kClient).nonce == 0xBBBBBBBBu);
@@ -453,10 +456,10 @@ static void TestBlackoutAndNonceRestart() {
             [&](const void* data, size_t size) {
                 client.OnTicks(data, size, now);
             });
-        client.Service(now, kClient, kCount, [&](const void* data, int size) {
+        client.Service(now, kClient, kCount, true, [&](const void* data, int size) {
             net.Send(now, kClientId, true, data, size);
         });
-        host.Service(now, true, [&](uint64_t, const void* data, int size) {
+        host.Service(now, true, false, [&](uint64_t, const void* data, int size) {
             net.Send(now, 1, false, data, size);
         });
         Link::Tick got{};
@@ -480,7 +483,7 @@ static void TestMalformedPacketsAndIndexJump() {
     CHECK(host.Push(MakeTick(2)));
 
     // Valid baseline ack.
-    Link::Ack good_ack{Link::kMagic, Link::kVersion, Link::kKindAck, 2, 3, 0x99887766u, 1, 1, 0, {}};
+    Link::Ack good_ack{Link::kMagic, Link::kVersion, Link::kKindAck, 2, 3, 0x99887766u, 1, 1, 0, 0, 0};
     CHECK(!host.OnAck(10, nullptr, sizeof(good_ack), 3, 100));
     CHECK(!host.OnAck(10, &good_ack, 0, 3, 100));
     CHECK(!host.OnAck(10, &good_ack, sizeof(good_ack) - 1, 3, 100));
@@ -521,7 +524,7 @@ static void TestMalformedPacketsAndIndexJump() {
     bad.next = INT32_MAX;
     host.OnAck(10, &bad, sizeof(bad), 3, 201);
     int first_sent = 0;
-    host.Service(202, true, [&](uint64_t, const void* data, int) {
+    host.Service(202, true, false, [&](uint64_t, const void* data, int) {
         Link::Header h{};
         std::memcpy(&h, data, sizeof(h));
         first_sent = h.first;
@@ -660,13 +663,13 @@ static void TestLossyDualClientInput() {
             c2.OnTicks(data, size, now);
         });
 
-        c1.Service(now, 1, kCount, [&](const void* data, int size) {
+        c1.Service(now, 1, kCount, true, [&](const void* data, int size) {
             net1.Send(now, kClient1Id, true, data, size);
         });
-        c2.Service(now, 2, kCount, [&](const void* data, int size) {
+        c2.Service(now, 2, kCount, true, [&](const void* data, int size) {
             net2.Send(now, kClient2Id, true, data, size);
         });
-        host.Service(now, true, [&](uint64_t target, const void* data, int size) {
+        host.Service(now, true, false, [&](uint64_t target, const void* data, int size) {
             if (target == kClient1Id)
                 net1.Send(now, 1, false, data, size);
             else if (target == kClient2Id)
@@ -783,7 +786,7 @@ static void TestInputValidationAndEmptyList() {
     CHECK(host.peer(1).seq == 5);
 
     // inputs = 5 (> kMaxPlayers): rejected without changing state.
-    Link::Ack too_many{Link::kMagic, Link::kVersion, Link::kKindAck, 1, 3, 0x11111111u, 1, 8, 5, {}};
+    Link::Ack too_many{Link::kMagic, Link::kVersion, Link::kKindAck, 1, 3, 0x11111111u, 1, 8, 5, 0, 0};
     std::vector<uint8_t> pm(sizeof(Link::Ack) + 5 * sizeof(Link::Input));
     std::memcpy(pm.data(), &too_many, sizeof(too_many));
     CHECK(!host.OnAck(10, pm.data(), pm.size(), 3, 220));
@@ -885,36 +888,36 @@ static void TestClientSendingRate() {
     };
 
     // First call sends at once.
-    client.Service(0, 1, 3, send);
+    client.Service(0, 1, 3, false, send);
     CHECK(sent_count == 1);
 
     // With unchanged action and no ticks, only the kAckMs interval sends.
     for (uint64_t now = 16; now < Link::kAckMs; now += 16) {
         client.SetAction(1, act); // identical bytes do not mark changed
-        client.Service(now, 1, 3, send);
+        client.Service(now, 1, 3, false, send);
     }
     CHECK(sent_count == 1);
-    client.Service(Link::kAckMs, 1, 3, send);
+    client.Service(Link::kAckMs, 1, 3, false, send);
     CHECK(sent_count == 2);
 
     // Changed action sends at once on the next clock step.
     FillAction(act, 1, 2);
     client.SetAction(1, act);
-    client.Service(Link::kAckMs + 16, 1, 3, send);
+    client.Service(Link::kAckMs + 16, 1, 3, false, send);
     CHECK(sent_count == 3);
 
     // Several changes within the same `now` cost at most one packet.
     FillAction(act, 1, 3);
     client.SetAction(1, act);
-    client.Service(Link::kAckMs + 16, 1, 3, send);
+    client.Service(Link::kAckMs + 16, 1, 3, false, send);
     FillAction(act, 1, 4);
     client.SetAction(1, act);
-    client.Service(Link::kAckMs + 16, 1, 3, send);
+    client.Service(Link::kAckMs + 16, 1, 3, false, send);
     CHECK(sent_count == 3);
 
     // Sent on the next clock step with the latest bytes.
     uint8_t sent_action[Link::kActionSize]{};
-    client.Service(Link::kAckMs + 32, 1, 3, [&](const void* data, int size) {
+    client.Service(Link::kAckMs + 32, 1, 3, false, [&](const void* data, int size) {
         CHECK(size == static_cast<int>(sizeof(Link::Ack) + sizeof(Link::Input)));
         Link::Input in{};
         std::memcpy(&in, static_cast<const uint8_t*>(data) + sizeof(Link::Ack), sizeof(in));
@@ -924,15 +927,365 @@ static void TestClientSendingRate() {
     CHECK(sent_count == 4);
     CHECK(std::memcmp(sent_action, act, Link::kActionSize) == 0);
 
+    // Changing ready sends at once, limited to one per clock step.
+    client.Service(Link::kAckMs + 32, 1, 3, true, send);
+    CHECK(sent_count == 4);
+    uint8_t ready_flags = 0;
+    client.Service(Link::kAckMs + 48, 1, 3, true, [&](const void* data, int size) {
+        Link::Ack ack{};
+        std::memcpy(&ack, data, sizeof(ack));
+        ready_flags = ack.flags;
+        send(data, size);
+    });
+    CHECK(sent_count == 5);
+    CHECK((ready_flags & Link::kAckReady) != 0);
+
     // Reset clears actions and seq.
     client.Reset(0x88888888u, 1);
-    client.Service(200, 1, 3, [&](const void* data, int size) {
+    client.Service(200, 1, 3, false, [&](const void* data, int size) {
         CHECK(size == static_cast<int>(sizeof(Link::Ack)));
         Link::Ack ack{};
         std::memcpy(&ack, data, sizeof(ack));
         CHECK(ack.seq == 1);
         CHECK(ack.inputs == 0);
+        CHECK((ack.flags & Link::kAckReady) == 0);
     });
+}
+
+static void TestReadyAndBacklog() {
+    constexpr uint64_t kClient1Id = 0x5001;
+    constexpr uint64_t kClient2Id = 0x5002;
+    constexpr int kCount = 3;
+
+    Link::Host host;
+    Link::Client client;
+    client.Reset(0x11221122u, 1);
+
+    for (int i = 1; i <= 4; ++i)
+        CHECK(host.Push(MakeTick(i)));
+
+    // Client starts unready and receives ticks without popping them.
+    client.Service(0, 1, kCount, false, [&](const void* data, int size) {
+        CHECK(host.OnAck(kClient1Id, data, size, kCount, 0));
+    });
+    CHECK(!host.peer(1).ready);
+    CHECK(host.peer(1).backlog == 0);
+
+    host.Service(0, true, false, [&](uint64_t, const void* data, int size) {
+        CHECK(client.OnTicks(data, static_cast<size_t>(size), 0));
+    });
+    CHECK(client.waiting() == 4);
+
+    // Transition to ready sends backlog = 4 immediately on the next clock step.
+    client.Service(16, 1, kCount, true, [&](const void* data, int size) {
+        CHECK(host.OnAck(kClient1Id, data, size, kCount, 16));
+    });
+    CHECK(host.peer(1).ready);
+    CHECK(host.peer(1).backlog == 4);
+
+    // Overtaken ack with older seq must not restore old ready/backlog.
+    auto older = BuildAck(1, kCount, 0x11221122u, 5, 1, {}, 0, 0);
+    CHECK(host.OnAck(kClient1Id, older.data(), older.size(), kCount, 20));
+    CHECK(host.peer(1).ready);
+    CHECK(host.peer(1).backlog == 4);
+
+    // Newer ack with loss and reordering updates ready and backlog to the latest values.
+    auto s10 = BuildAck(2, kCount, 0x33443344u, 1, 10, {}, 0, 2);
+    auto s12 = BuildAck(2, kCount, 0x33443344u, 1, 12, {}, Link::kAckReady, 7);
+    auto s11 = BuildAck(2, kCount, 0x33443344u, 1, 11, {}, 0, 99);
+    CHECK(host.OnAck(kClient2Id, s10.data(), s10.size(), kCount, 100));
+    CHECK(!host.peer(2).ready && host.peer(2).backlog == 2);
+    CHECK(host.OnAck(kClient2Id, s12.data(), s12.size(), kCount, 110));
+    CHECK(host.peer(2).ready && host.peer(2).backlog == 7);
+    CHECK(host.OnAck(kClient2Id, s11.data(), s11.size(), kCount, 120));
+    CHECK(host.peer(2).ready && host.peer(2).backlog == 7);
+
+    // Same check over a lossy, jittery network.
+    Link::Host net_host;
+    Link::Client net_client;
+    net_client.Reset(0x44556677u, 1);
+    for (int i = 1; i <= 10; ++i)
+        CHECK(net_host.Push(MakeTick(i)));
+
+    FakeNetwork net(77777u);
+    net.drop_prob = 0.30;
+    net.dup_prob = 0.15;
+    net.min_delay = 10;
+    net.max_delay = 90;
+
+    for (uint64_t now = 0; now < 5000; now += 16) {
+        net.Deliver(
+            now,
+            [&](uint64_t from, const void* data, size_t size) {
+                net_host.OnAck(from, data, size, kCount, now);
+            },
+            [&](const void* data, size_t size) {
+                net_client.OnTicks(data, size, now);
+            });
+        bool ready = (now >= 500);
+        net_client.Service(now, 1, kCount, ready, [&](const void* data, int size) {
+            net.Send(now, kClient1Id, true, data, size);
+        });
+        net_host.Service(now, true, false, [&](uint64_t, const void* data, int size) {
+            net.Send(now, 1, false, data, size);
+        });
+        if (now >= 1500) {
+            Link::Tick t{};
+            while (net_client.Pop(t)) {}
+        }
+    }
+    CHECK(net_host.peer(1).ready);
+    CHECK(net_host.peer(1).backlog == 0);
+}
+
+static void TestReadyCountTimeoutAndReconnect() {
+    Link::Host host;
+    constexpr int kCount = 3;
+
+    auto p1_ready = BuildAck(1, kCount, 0x1001u, 1, 1, {}, Link::kAckReady, 0);
+    auto p2_unready = BuildAck(2, kCount, 0x2001u, 1, 1, {}, 0, 0);
+    auto p2_ready = BuildAck(2, kCount, 0x2001u, 1, 2, {}, Link::kAckReady, 0);
+
+    CHECK(host.ReadyCount(0) == 0);
+    CHECK(host.OnAck(10, p1_ready.data(), p1_ready.size(), kCount, 100));
+    CHECK(host.OnAck(20, p2_unready.data(), p2_unready.size(), kCount, 100));
+    CHECK(host.ReadyCount(100) == 1);
+
+    CHECK(host.OnAck(20, p2_ready.data(), p2_ready.size(), kCount, 200));
+    CHECK(host.ReadyCount(200) == 2);
+
+    // Peer 1 times out after kPeerTimeoutMs.
+    CHECK(host.ReadyCount(100 + Link::kPeerTimeoutMs) == 2);
+    CHECK(host.ReadyCount(100 + Link::kPeerTimeoutMs + 1) == 1);
+
+    // Peer 1 reconnects with a new nonce: unready on its first ack.
+    auto p1_reconnect_unready = BuildAck(1, kCount, 0x1002u, 1, 1, {}, 0, 3);
+    CHECK(host.OnAck(10, p1_reconnect_unready.data(), p1_reconnect_unready.size(), kCount, 10200));
+    CHECK(!host.peer(1).ready);
+    CHECK(host.peer(1).backlog == 3);
+    CHECK(!host.peer(1).follows);
+    CHECK(!host.peer(1).waiting);
+    CHECK(host.ReadyCount(10200) == 1); // peer 2 heard at 200 is still within kPeerTimeoutMs
+
+    // Peer 2 times out at 10201.
+    CHECK(host.ReadyCount(10201) == 0);
+
+    // Peer 2 reconnects with a new nonce: ready on its first ack.
+    auto p2_reconnect_ready = BuildAck(2, kCount, 0x2002u, 1, 1, {}, Link::kAckReady, 0);
+    CHECK(host.OnAck(20, p2_reconnect_ready.data(), p2_reconnect_ready.size(), kCount, 10201));
+    CHECK(host.peer(2).ready);
+    CHECK(host.ReadyCount(10201) == 1);
+}
+
+static void TestShouldWait() {
+    Link::Host host;
+    constexpr uint8_t kCount = 3;
+    constexpr uint64_t kPeerId = 0x6002;
+    int pushed = 0;
+    auto push_to = [&](int target) {
+        while (pushed < target) {
+            ++pushed;
+            CHECK(host.Push(MakeTick(pushed)));
+        }
+    };
+    auto send_ack = [&](uint32_t seq, int next, uint8_t flags, uint16_t backlog, uint64_t now) {
+        auto pkt = BuildAck(2, kCount, 0xAAA1u, next, seq, {}, flags, backlog);
+        CHECK(host.OnAck(kPeerId, pkt.data(), pkt.size(), kCount, now));
+    };
+
+    push_to(100);
+    // Loading peer never pauses the host even when far behind.
+    send_ack(1, 1, 0, 0, 0);
+    CHECK(!host.ShouldWait(0));
+    CHECK(!host.peer(2).follows);
+
+    // Ready peer that is still >= kCaughtUp behind never pauses the host.
+    send_ack(2, 1, Link::kAckReady, 0, 100);
+    CHECK(!host.ShouldWait(100));
+    CHECK(!host.peer(2).follows);
+
+    // Peer catches up (behind < kCaughtUp): begins following.
+    send_ack(3, 80, Link::kAckReady, 0, 200);
+    CHECK(!host.ShouldWait(200));
+    CHECK(host.peer(2).follows);
+
+    // Falls behind >= kMaxBehind: host waits.
+    push_to(144); // end = 145, behind = 145 - 80 = 65
+    CHECK(host.ShouldWait(300));
+    CHECK(host.peer(2).waiting);
+
+    // Backlog counts as behind too: next = 100, backlog = 20 -> pos = 80, behind = 65.
+    send_ack(4, 100, Link::kAckReady, 20, 400);
+    CHECK(host.ShouldWait(400));
+
+    // Resumes when behind < kMaxBehind.
+    send_ack(5, 100, Link::kAckReady, 18, 500); // pos = 82, behind = 63
+    CHECK(!host.ShouldWait(500));
+    CHECK(!host.peer(2).waiting);
+
+    // Slow peer that keeps moving makes the host keep waiting beyond kMaxWaitMs.
+    push_to(200); // end = 201
+    send_ack(6, 100, Link::kAckReady, 0, 1000);
+    CHECK(host.ShouldWait(1000));
+    for (uint64_t t = 2000; t <= 16000; t += 2000) {
+        int next = 100 + static_cast<int>(t / 2000);
+        push_to(200 + static_cast<int>(t / 2000));
+        send_ack(6 + static_cast<uint32_t>(t / 2000), next, Link::kAckReady, 0, t);
+        CHECK(host.ShouldWait(t));
+    }
+
+    // Stalled peer (even if next and backlog grow together so pos = next - backlog stays flat)
+    // is given up after kMaxWaitMs.
+    uint64_t stall_start = 20000;
+    int stall_next = 110;
+    uint16_t stall_backlog = 0;
+    send_ack(100, stall_next, Link::kAckReady, stall_backlog, stall_start);
+    CHECK(host.ShouldWait(stall_start));
+    // Halfway through: network receives more ticks, backlog grows by the same amount.
+    send_ack(101, stall_next + 10, Link::kAckReady, stall_backlog + 10, stall_start + 5000);
+    CHECK(host.ShouldWait(stall_start + 5000));
+    // At kMaxWaitMs - 1: still waiting.
+    CHECK(host.ShouldWait(stall_start + Link::kMaxWaitMs - 1));
+    // At kMaxWaitMs: gives up and stops following.
+    CHECK(!host.ShouldWait(stall_start + Link::kMaxWaitMs));
+    CHECK(!host.peer(2).follows);
+    CHECK(!host.peer(2).waiting);
+
+    // Still far behind: does not follow again yet.
+    send_ack(102, stall_next + 15, Link::kAckReady, stall_backlog + 10, stall_start + Link::kMaxWaitMs + 100);
+    CHECK(!host.ShouldWait(stall_start + Link::kMaxWaitMs + 100));
+    CHECK(!host.peer(2).follows);
+
+    // Catches up (behind < kCaughtUp): follows again.
+    int cur_end = host.end();
+    send_ack(103, cur_end - 10, Link::kAckReady, 0, stall_start + Link::kMaxWaitMs + 200);
+    CHECK(!host.ShouldWait(stall_start + Link::kMaxWaitMs + 200));
+    CHECK(host.peer(2).follows);
+
+    // A second stall gets its full kMaxWaitMs.
+    uint64_t stall2_start = 40000;
+    push_to(cur_end + 80);
+    send_ack(104, cur_end - 10, Link::kAckReady, 0, stall2_start);
+    CHECK(host.ShouldWait(stall2_start));
+    CHECK(host.ShouldWait(stall2_start + Link::kMaxWaitMs - 1));
+    CHECK(!host.ShouldWait(stall2_start + Link::kMaxWaitMs));
+    CHECK(!host.peer(2).follows);
+    CHECK(!host.peer(2).waiting);
+
+    // A peer that is not ready clears follows/waiting even while another peer is checked.
+    send_ack(105, host.end(), Link::kAckReady, 0, 60000);
+    CHECK(!host.ShouldWait(60000));
+    CHECK(host.peer(2).follows);
+    send_ack(106, host.end(), 0, 0, 60100);
+    CHECK(!host.ShouldWait(60100));
+    CHECK(!host.peer(2).follows);
+    CHECK(!host.peer(2).waiting);
+}
+
+static void TestLeaving() {
+    constexpr uint64_t kClientId = 0x7002;
+    constexpr int kCount = 3;
+
+    // Packet carrying ticks while leaving also carries kTicksLeaving.
+    {
+        Link::Host host;
+        Link::Client client;
+        client.Reset(0x88776655u, 1);
+        CHECK(host.Push(MakeTick(1)));
+        client.Service(0, 2, kCount, true, [&](const void* data, int size) {
+            CHECK(host.OnAck(kClientId, data, size, kCount, 0));
+        });
+        int tick_packets = 0;
+        host.Service(0, true, true, [&](uint64_t, const void* data, int size) {
+            Link::Header h{};
+            std::memcpy(&h, data, sizeof(h));
+            if (h.ticks > 0) {
+                ++tick_packets;
+                CHECK((h.flags & Link::kTicksLeaving) != 0);
+            }
+            CHECK(client.OnTicks(data, static_cast<size_t>(size), 0));
+        });
+        CHECK(tick_packets == 1);
+        CHECK(client.leaving());
+
+        // Subsequent packet without leaving flag does not clear leaving().
+        host.Service(60, true, false, [&](uint64_t, const void* data, int size) {
+            Link::Header h{};
+            std::memcpy(&h, data, sizeof(h));
+            CHECK((h.flags & Link::kTicksLeaving) == 0);
+            CHECK(client.OnTicks(data, static_cast<size_t>(size), 60));
+        });
+        CHECK(client.leaving());
+
+        // Reset clears leaving().
+        client.Reset(0x88776656u, 1);
+        CHECK(!client.leaving());
+    }
+
+    // With 30% packet loss, leaving arrives within 1 s via empty kLeaveMs packets.
+    {
+        Link::Host host;
+        Link::Client client;
+        client.Reset(0x99881122u, 1);
+        client.Service(0, 2, kCount, true, [&](const void* data, int size) {
+            CHECK(host.OnAck(kClientId, data, size, kCount, 0));
+        });
+
+        FakeNetwork net(99999u);
+        net.drop_prob = 0.30;
+        net.min_delay = 5;
+        net.max_delay = 30;
+
+        uint64_t arrived_at = 0;
+        bool arrived = false;
+        int empty_sent = 0;
+        for (uint64_t now = 0; now <= 1000; now += 16) {
+            net.Deliver(
+                now,
+                [&](uint64_t from, const void* data, size_t size) {
+                    host.OnAck(from, data, size, kCount, now);
+                },
+                [&](const void* data, size_t size) {
+                    client.OnTicks(data, size, now);
+                });
+            host.Service(now, true, true, [&](uint64_t, const void* data, int size) {
+                Link::Header h{};
+                std::memcpy(&h, data, sizeof(h));
+                CHECK(h.ticks == 0);
+                CHECK((h.flags & Link::kTicksLeaving) != 0);
+                ++empty_sent;
+                net.Send(now, 1, false, data, size);
+            });
+            if (!arrived && client.leaving()) {
+                arrived = true;
+                arrived_at = now;
+            }
+        }
+        CHECK(arrived);
+        CHECK(arrived_at <= 1000);
+        // About 1000 / 50 = 20 empty packets sent in 1 s.
+        CHECK(empty_sent >= 15);
+    }
+}
+
+static void TestVersion2RefusedAndSizes() {
+    static_assert(sizeof(Link::Tick) == 208, "Tick must stay 208 bytes");
+    static_assert(sizeof(Link::Input) == 52, "Input must stay 52 bytes");
+    static_assert(sizeof(Link::Ack) == 24, "Ack must stay 24 bytes");
+    static_assert(sizeof(Link::Header) == 16, "Header must stay 16 bytes");
+    static_assert(Link::kVersion == 3, "kVersion must be 3");
+
+    Link::Host host;
+    Link::Ack v2_ack{Link::kMagic, 2, Link::kKindAck, 1, 3, 0x11223344u, 1, 1, 0, 0, 0};
+    CHECK(!host.OnAck(10, &v2_ack, sizeof(v2_ack), 3, 100));
+    CHECK(!host.peer(1).connected);
+
+    Link::Client client;
+    client.Reset(0x11223344u, 1);
+    Link::Header v2_hdr{Link::kMagic, 2, Link::kKindTicks, 0, Link::kTicksStarted, 0x11223344u, 1};
+    CHECK(!client.OnTicks(&v2_hdr, sizeof(v2_hdr), 100));
+    CHECK(!client.started());
+    CHECK(client.heard() == 0);
 }
 
 int main() {
@@ -949,6 +1302,11 @@ int main() {
     TestNonceDropAndResetClearActions();
     TestActionTimeoutAndRecovery();
     TestClientSendingRate();
+    TestReadyAndBacklog();
+    TestReadyCountTimeoutAndReconnect();
+    TestShouldWait();
+    TestLeaving();
+    TestVersion2RefusedAndSizes();
     std::printf("tick link: all checks passed\n");
     return 0;
 }

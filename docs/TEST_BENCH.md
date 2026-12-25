@@ -20,7 +20,7 @@ so the loop is: `scratch\build.cmd` (builds and runs the tests), `down`, `up`. L
 - `state`: own id, network mode, squad session and members, LAN players, whether in a mission.
 - `lan`: switch to LAN mode. `join xuid=<id>`: join a player from the LAN list.
 - `pad buttons=A ms=120 lx= ly= rx= ry= lt= rt=`: virtual controller.
-- `coop count=3`: Halo 1 player count (0 = the game's own 2, else 3 or 4). Set it on every copy before the mission; without arguments it shows it.
+- `coop count=3`: overrides the Halo 1 player count, which is automatic otherwise (0 = automatic, 2 = leave the game alone, 3 or 4 = that many). Set it on every copy before the mission; without arguments it shows it.
 - `h1`: what Halo 1's simulation holds: tick, players, bodies, positions, engine client number, tick queue, and the mod's tick channel (`link`).
 - `engine exit|restart|checkpoint`: what the pause menu offers. The menu itself does not open on the hidden desktop.
 
@@ -33,7 +33,7 @@ Halo 2 through the mission list (starts Cairo Station):
 With three or more players use the mission list, not Quickstart: Quickstart has its own player check that the mod does not raise.
 The mission list opens on the mission played last, so go `LEFT` nine times first (it stops at mission 1).
 
-**Halo 1 co-op test:** `h1coop.py` sets the player count on every copy, starts a chosen mission, prints one line per second, and at the end compares the
+**Halo 1 co-op test:** `h1coop.py` starts a chosen mission, prints one line per second, and at the end compares the
 random seed and all player positions of the copies every 150 ticks. Equal lines mean equal worlds. It also prints how far each player walked: with `move=` on one copy only, only that player should. From `scratch\bench`:
 ```
 uv run --no-project python h1coop.py mission=7 seconds=75 ticks=1600 move=0,1,2   # 3 copies, all walking and shooting

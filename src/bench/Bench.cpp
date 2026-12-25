@@ -655,20 +655,18 @@ namespace AlphaRing::Bench {
             return "{\"ok\":true}";
         }
 
-        // coop [count=N] : Halo 1 online co-op player count (0, 3, 4; 2 is accepted as 0).
+        // coop [count=N] : Halo 1 online co-op override (0 = automatic, 2 = off, 3 or 4).
         static std::string HandleCoop(const std::vector<std::string>& args) {
-            int64_t count = MCC::Online::Halo1Players();
+            int64_t count = MCC::Online::Halo1Override();
             for (size_t i = 1; i < args.size(); ++i) {
                 if (args[i].rfind("count=", 0) != 0 || !ParseI64(args[i].substr(6), &count))
                     return "{\"ok\":false,\"error\":\"bad_argument\"}";
             }
             if (args.size() > 1) {
-                if (count == 2)
-                    count = 0;
-                if (!MCC::Online::SetHalo1Players(static_cast<int>(Clamp(count, -9, 9))))
+                if (!MCC::Online::SetHalo1Override(static_cast<int>(Clamp(count, -9, 9))))
                     return "{\"ok\":false,\"error\":\"refused\"}";
             }
-            return "{\"ok\":true,\"count\":" + std::to_string(MCC::Online::Halo1Players()) + "}";
+            return "{\"ok\":true,\"count\":" + std::to_string(MCC::Online::Halo1Override()) + "}";
         }
 
         // engine exit|restart|checkpoint : what the pause menu offers. The menu itself does not open on the hidden desktop.
@@ -719,13 +717,13 @@ namespace AlphaRing::Bench {
             reader(base + 0x1B7AA70, &next, 4); reader(base + 0x1BA39E0, &queue, 4);
             reader(base + 0x1BE9700, &host_id, 8);
             const auto link = Halo1::Entry::Online::GetStatus();
-            char text[384];
+            char text[512];
             std::snprintf(text, sizeof(text),
                           ",\"client\":%d,\"partner\":%d,\"ticks\":%d,\"next\":%d,\"queue\":%d,\"hostid\":\"%llx\""
-                          ",\"link\":{\"active\":%s,\"started\":%s,\"end\":%d,\"next\":%d,\"waiting\":%d,\"desync\":%d}}",
+                          ",\"link\":{\"active\":%s,\"started\":%s,\"end\":%d,\"next\":%d,\"waiting\":%d,\"desync\":%d,\"players\":%d,\"ready\":%d}}",
                           link.client, partner, ticks, next, queue, static_cast<unsigned long long>(host_id),
                           link.active ? "true" : "false", link.started ? "true" : "false",
-                          link.end, link.next, link.waiting, link.desync_tick);
+                          link.end, link.next, link.waiting, link.desync_tick, link.players, link.ready);
             FreeLibrary(module);
             return json + text;
         }

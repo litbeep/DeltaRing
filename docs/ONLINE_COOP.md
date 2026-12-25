@@ -3,7 +3,7 @@
 Addresses are for MCC 1.3528.0.0. "Read" means read in the shipping binary, "measured" means seen on the [test bench](TEST_BENCH.md) or in logs.
 Names of Halo 1 functions come from the symbols of the 2011 Xbox 360 Anniversary build.
 
-**State:** in Halo CE three machines play one mission together: a late third machine catches up, all three controllers work, and all three simulate the same world. Halo 2 is not working with 3 yet.
+**State:** in Halo CE three machines play one mission together, without any setting: they start at the same moment, all three controllers work, all three simulate the same world, and they leave together. Halo 2 is not working with 3 yet.
 Everything was tested on one PC with hidden copies, never over the internet.
 
 ## How Halo CE co-op works (read)
@@ -21,6 +21,10 @@ It is lockstep: machines exchange only inputs ("ticks", 30 per second), and ever
   confirmations. It always goes to peer `1 - own id`, so client 1's reaches the host even when the host's partner is another client. The host keeps only the newest action.
 - The host waits up to 20 s at the start for the client-ready byte `0x2B2101B` (`0xAB07D8`), and pauses when its partner is 64 ticks behind.
 - `0x67AB0` sets a co-op game up. It takes the last other machine in the session as the partner and hard-codes 2 players (`0x1B7B910`). Which client that is depends on who connects first.
+- MCC's launch options are copied to `0x2B406C0` (in `0x939D0`, before the game's threads start): game mode at `+12` (1 = campaign), machine ids at `+96`, machine count at `+232`, players (32 bytes each: Xbox id, machine id, number)
+  at `+240`, player count at `+752`. Every machine gets the same list, about 2 s before `0x67AB0` runs (measured).
+- The host's flow control: `0x55F60` sets the byte `0x2E3B468` once per frame, and with 0 the next `0x56770` lets no tick run.
+- Leaving: the byte `0x2E3B824` starts the normal exit. The pause menu sets it, and on the partner the script does (`0x67AA0`) when the event `h1a2_coop_i_wanna_quit` arrives.
 - `0x2EA74F8` is the simulation's random seed. If two machines have the same seed at the same tick, their worlds match.
 
 ## What the mod does
@@ -30,7 +34,7 @@ It is lockstep: machines exchange only inputs ("ticks", 30 per second), and ever
 
 - **Lobby:** the campaign's player limits (database behind `0x4000C40`) and the group check at MCC `0x513844` go from 2 to 4.
 - **Player count and owner:** after setup and before the players are created, the count is raised and each machine owns the player with its client number.
-  Offline games are left alone. The count is chosen in the overlay (F1, "Online Co-op") and must be the same on every machine; making it automatic is planned.
+  The count is the number of machines in MCC's launch options, one player each. With 2 or fewer, outside the campaign and offline the game is left alone.
 - **Input:** every client sends a list of (player number, 48-byte action) with each confirmation. A sequence number keeps an overtaken packet from bringing back an old action. The list has one entry
   per machine today; it is a list so that split-screen players can be added.
 - **Host:** puts each action into the slot of its player number after `0xAB1324`, records every tick with the slots of players 2 and 3 attached, and sends it to each client. All ticks are kept (22 MB per hour), so a machine
@@ -39,6 +43,10 @@ It is lockstep: machines exchange only inputs ("ticks", 30 per second), and ever
   tick. The host's own tick messages hold two players only and are dropped (`0x554B0`, message id at `0x1B7AA68`).
 - **`0x56420`** keeps running on client 1, because the host's flow control and its wait at the start depend on it. Clients 2 and up skip it: `1 - 2` is not a valid peer.
 - **Start:** a third machine finishes matchmaking about 4 s after the host has started and misses the script event `Request_StartGame`. The mod fires it there (`0x5DAE0` gives the id, `0x189120` fires it).
+  Each client reports when its mission has loaded. Until all have, the host takes the engine's client-ready byte back every frame, so the engine's own wait (at most 20 s) covers every machine. Only at the first start of a load:
+  after a restart or checkpoint a slower machine catches up instead.
+- **Falling behind:** a client that had caught up and is then 64 ticks behind pauses the host, as the engine does for client 1. The host gives up on one that makes no progress for 10 s.
+- **Leaving:** while the host leaves it repeats that to every client, and they set their own exit byte. The engine's event is sent once and sometimes missed one of two clients, which then stayed for about 15 s.
 - **Drift check:** each tick carries the host's random seed. The first difference is logged as `[CT] DESYNC` with the tick.
 
 Simulated, 40 s late join: caught up in 1 to 5 s with up to 5 % packet loss and 40 to 300 ms round trip, then 7 to 33 kB/s per machine.
@@ -52,8 +60,6 @@ Packets on a channel nobody reads pile up in memory, so the mod only sends to ma
   room. `src/mcc/module/entry/halo1/hotjoin.cpp` already knows how to put a player beside a teammate.
 - **Two starting places per mission.** In "Halo" player 3 gets a body when someone steps off one of them. In "The Truth and Reconciliation" it started outside the dropship.
 - **Losing any machine ends the mission for all** after about 14 s, as stock co-op does when the partner is lost. The handler is `0x55C40`.
-- **When the host leaves, one client sometimes stays behind for about 15 s.** The host announces it once, with the script event `h1a2_coop_i_wanna_quit` (`0x96480`, read), and with three machines one of the two clients missed that in 5 of
-  13 exits; it then leaves through the lost-connection timeout. Not seen in 3 exits with two machines.
 
 ## Halo 2 (read; one failed run)
 

@@ -32,6 +32,10 @@ namespace Halo1::Entry::Online {
                  OFFSET_HALO1_PV_COOP_OWNED_PLAYER,
                  OFFSET_HALO1_PV_COOP_TICK_MESSAGE,
                  OFFSET_HALO1_PV_COOP_INPUT,
+                 OFFSET_HALO1_PV_COOP_GAME_OPTIONS,
+                 OFFSET_HALO1_PV_COOP_READY,
+                 OFFSET_HALO1_PV_COOP_FLOW,
+                 OFFSET_HALO1_PV_COOP_QUIT,
                  OFFSET_HALO1_PV_PLAYER_COUNT,
                  OFFSET_HALO1_PV_GAME_TIME,
                  OFFSET_HALO1_PV_RANDOM_SEED);
@@ -46,6 +50,8 @@ namespace Halo1::Entry::Online {
         constexpr uint64_t kStatusIntervalMs = 5000;
         constexpr uint64_t kSilenceWarnMs = 5000;
         constexpr uint64_t kStartDelayMs = 1000;
+        constexpr uint64_t kStartTimeoutMs = 20000; // the engine's own limit for client 1
+        constexpr uint64_t kPauseLogMs = 250;
 
         using EventIdFn = int(__fastcall*)(uintptr_t, const char*);
         using FireEventFn = int64_t(__fastcall*)(uintptr_t, int, void*);
@@ -95,10 +101,10 @@ namespace Halo1::Entry::Online {
         bool s_logged_caught_up = false;
         bool s_logged_index_mismatch = false;
         bool s_logged_partner_warn = false;
-
-        bool Active() {
-            return MCC::Online::Halo1Players() >= 3;
-        }
+        bool s_start_done = false;
+        uint64_t s_start_wait_since = 0;
+        uint64_t s_pause_since = 0;
+        bool s_left_with_host = false;
 
         template<class T>
         T pre_read(uintptr_t address, T fallback) {
@@ -109,6 +115,23 @@ namespace Halo1::Entry::Online {
                 ? value
                 : fallback;
         }
+
+        // How many players this mission has when the mod takes over, else 0. MCC gives every machine the same list of machines
+        // before the mission is set up. One player per machine, until split-screen works online too.
+        int Players(uintptr_t base) {
+            if (!base)
+                return 0;
+            int ov = MCC::Online::Halo1Override();
+            if (ov != 0)
+                return (ov == 2) ? 0 : ov;
+            uint32_t mode = pre_read<uint32_t>(base + OFFSET_HALO1_PV_COOP_GAME_OPTIONS + 12, 0);
+            if (mode != 1) // campaign
+                return 0;
+            uint32_t machines = pre_read<uint32_t>(base + OFFSET_HALO1_PV_COOP_GAME_OPTIONS + 232, 0);
+            return (machines == 3 || machines == 4) ? static_cast<int>(machines) : 0;
+        }
+
+        bool Active();
 
         uint32_t MakeNonce() {
             static std::atomic<uint32_t> counter{1};
@@ -149,6 +172,10 @@ namespace Halo1::Entry::Online {
             s_logged_caught_up = false;
             s_logged_index_mismatch = false;
             s_logged_partner_warn = false;
+            s_start_done = false;
+            s_start_wait_since = 0;
+            s_pause_since = 0;
+            s_left_with_host = false;
             s_start_fired = false;
             s_matchmake_done_ms = 0;
         }
@@ -185,8 +212,8 @@ namespace Halo1::Entry::Online {
         }
 
         void ApplyPlayerCount(uintptr_t base, const char* where) {
-            int target = MCC::Online::Halo1Players();
-            // Offline (no client number) the setting must not add players to a solo or split-screen game.
+            int target = Players(base);
+            // Offline (no client number) an override must not add players to a solo or split-screen game.
             if (!base || target < 3 || target > 4 || ClientId(base) < 0)
                 return;
             auto* count = reinterpret_cast<uint16_t*>(base + OFFSET_HALO1_PV_PLAYER_COUNT);
@@ -255,15 +282,86 @@ namespace Halo1::Entry::Online {
         return entry_tick_append.m_target ? static_cast<uintptr_t>(entry_tick_append.m_target - entry_tick_append.m_offset) : 0;
     }
 
+    namespace {
+        bool Active() {
+            return Players(ModuleBase()) != 0;
+        }
+    }
+
     Halo1Entry(entry_coop_frame, OFFSET_HALO1_PF_COOP_FRAME, char, coop_frame, uintptr_t a1, uintptr_t a2, uintptr_t a3) {
-        if (!Active())
+        uintptr_t base = ModuleBase();
+        int players = Players(base);
+        if (players == 0)
             return ((coop_frame_t)entry_coop_frame.m_pOriginal)(a1, a2, a3);
 
-        uintptr_t base = ModuleBase();
         auto append_orig = (tick_append_t)entry_tick_append.m_pOriginal;
         int id = base ? ClientId(base) : -1;
-        if (base && append_orig && id >= 1 &&
-            *reinterpret_cast<uintptr_t*>(base + OFFSET_HALO1_PV_COOP_SESSION) != 0) {
+        bool session_exists = base && (*reinterpret_cast<uintptr_t*>(base + OFFSET_HALO1_PV_COOP_SESSION) != 0);
+        if (id == 0 && session_exists) {
+            uint64_t now = GetTickCount64();
+            bool pause = false;
+            uint64_t paused_ms = 0;
+            {
+                std::lock_guard<std::mutex> lock(s_mutex);
+                SyncGenerationLocked(base);
+                pause = s_host_link.ShouldWait(now);
+                if (pause && s_pause_since == 0) {
+                    s_pause_since = now;
+                } else if (!pause && s_pause_since != 0) {
+                    paused_ms = now - s_pause_since;
+                    s_pause_since = 0;
+                }
+            }
+            // The engine clears this byte itself when client 1 is too far behind, and then runs no ticks this frame.
+            if (pause)
+                *reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_FLOW) = 0;
+            // A machine that is a bit too slow causes many short pauses.
+            if (paused_ms >= kPauseLogMs)
+                LOG_INFO("[CT] host waited {} ms for a client that fell behind", paused_ms);
+
+            auto* ready_ptr = reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_READY);
+            uint8_t ready_before = *ready_ptr;
+            char ret = ((coop_frame_t)entry_coop_frame.m_pOriginal)(a1, a2, a3);
+            uint8_t ready_after = *ready_ptr;
+
+            // The engine only waits for client 1. Taking its byte back makes it wait for the others too; it sets it again next frame.
+            // Once per load: after a restart or checkpoint a slower machine catches up instead.
+            bool hold_start = false;
+            bool log_start_ready = false;
+            bool log_start_timeout = false;
+            uint64_t waited_ms = 0;
+            int ready_count = 0;
+            {
+                std::lock_guard<std::mutex> lock(s_mutex);
+                SyncGenerationLocked(base);
+                if (!s_start_done && ready_before == 0) {
+                    if (s_start_wait_since == 0)
+                        s_start_wait_since = now;
+                    if (ready_after != 0) {
+                        uint64_t after_now = GetTickCount64();
+                        ready_count = s_host_link.ReadyCount(after_now);
+                        waited_ms = (after_now >= s_start_wait_since) ? (after_now - s_start_wait_since) : 0;
+                        if (ready_count >= players - 1) {
+                            s_start_done = true;
+                            log_start_ready = true;
+                        } else if (waited_ms >= kStartTimeoutMs) {
+                            s_start_done = true;
+                            log_start_timeout = true;
+                        } else {
+                            hold_start = true;
+                        }
+                    }
+                }
+            }
+            if (hold_start)
+                *ready_ptr = 0;
+            if (log_start_ready)
+                LOG_INFO("[CT] start: all {} machines ready after {} ms", players, waited_ms);
+            if (log_start_timeout)
+                LOG_INFO("[CT] start: gave up after {} ms, {} of {} clients ready", waited_ms, ready_count, players - 1);
+            return ret;
+        }
+        if (base && append_orig && id >= 1 && session_exists) {
             // Prevent the extra client from sending the skin message to peer -1.
             if (id >= 2)
                 *reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_SEND_SKIN) = 0;
@@ -552,6 +650,10 @@ namespace Halo1::Entry::Online {
         ((matchmake_t)entry_matchmake.m_pOriginal)(a1, a2);
         if (!Active())
             return;
+        {
+            std::lock_guard<std::mutex> lock(s_mutex);
+            SyncGenerationLocked(ModuleBase());
+        }
         s_start_fired.store(false);
         s_matchmake_done_ms.store(GetTickCount64(), std::memory_order_release);
     }
@@ -583,12 +685,13 @@ namespace Halo1::Entry::Online {
             }
 
             int id = ClientId(base);
-            int count = MCC::Online::Halo1Players();
+            int count = Players(base);
             uint64_t now = GetTickCount64();
             bool session_exists = (*reinterpret_cast<uintptr_t*>(base + OFFSET_HALO1_PV_COOP_SESSION) != 0);
             std::vector<OutPacket> outgoing;
 
             if (id == 0) {
+                bool leaving = (*reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_QUIT) != 0);
                 bool log_partner_warn = false;
                 int partner = *reinterpret_cast<int*>(base + OFFSET_HALO1_PV_COOP_PARTNER);
                 bool log_first_ack[TickLink::kMaxClients]{};
@@ -626,7 +729,7 @@ namespace Halo1::Entry::Online {
                         }
                     }
 
-                    s_host_link.Service(now, session_exists, [&](uint64_t to, const void* data, int size) {
+                    s_host_link.Service(now, session_exists, leaving, [&](uint64_t to, const void* data, int size) {
                         if (size <= 0 || size > TickLink::kMaxPacket)
                             return;
                         OutPacket out{};
@@ -688,12 +791,15 @@ namespace Halo1::Entry::Online {
                 uint64_t host_id = *reinterpret_cast<uint64_t*>(base + OFFSET_HALO1_PV_COOP_HOST_ID);
                 uint64_t mm_done = s_matchmake_done_ms.load(std::memory_order_acquire);
                 int engine_queue = *reinterpret_cast<int*>(base + OFFSET_HALO1_PV_COOP_CLIENT_QUEUE + 8);
+                bool ready = session_exists && (*reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_READY) != 0);
+                bool quit_zero = (*reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_QUIT) == 0);
 
                 bool log_first_recv = false;
                 uint32_t first_recv_nonce = 0;
                 bool log_silence = false;
                 uint64_t silence_ms = 0;
                 bool fire_start = false;
+                bool leave_now = false;
                 uint64_t first_recv_ms_snap = 0;
                 bool log_status = false;
                 bool st_started = false;
@@ -717,7 +823,7 @@ namespace Halo1::Entry::Online {
                     }
 
                     if (host_id != 0) {
-                        s_client_link.Service(now, id, count, [&](const void* data, int size) {
+                        s_client_link.Service(now, id, count, ready, [&](const void* data, int size) {
                             if (size <= 0 || size > TickLink::kMaxPacket)
                                 return;
                             OutPacket out{};
@@ -742,6 +848,12 @@ namespace Halo1::Entry::Online {
                         s_start_fired = true;
                         fire_start = true;
                         first_recv_ms_snap = s_first_recv_ms;
+                    }
+
+                    // The host's quit event is sent once and sometimes misses a client, which then stays until its connection times out.
+                    if (session_exists && quit_zero && s_client_link.leaving() && !s_left_with_host) {
+                        s_left_with_host = true;
+                        leave_now = true;
                     }
 
                     if (now >= s_last_status_ms && now - s_last_status_ms >= kStatusIntervalMs) {
@@ -776,6 +888,11 @@ namespace Halo1::Entry::Online {
                     LOG_INFO("[CT] fired Request_StartGame event={} ms_since_first_tick={}", ev, since_first);
                 }
 
+                if (leave_now) {
+                    *reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_QUIT) = 1;
+                    LOG_INFO("[CT] host left the mission, leaving too");
+                }
+
                 if (log_status) {
                     LOG_INFO("[CT] status client={} started={} next={} waiting={} queue={} age={}ms desync={}",
                              id, st_started ? 1 : 0, st_next, st_waiting, engine_queue, st_age_ms, st_desync);
@@ -791,8 +908,10 @@ namespace Halo1::Entry::Online {
     Status GetStatus() {
         Status st{};
         uintptr_t base = ModuleBase();
-        st.active = Active();
+        st.players = Players(base);
+        st.active = (st.players != 0);
         st.client = ClientId(base);
+        uint64_t now = GetTickCount64();
         std::lock_guard<std::mutex> lock(s_mutex);
         SyncGenerationLocked(base);
         st.end = s_host_link.end();
@@ -800,6 +919,7 @@ namespace Halo1::Entry::Online {
         st.waiting = static_cast<int>(s_client_link.waiting());
         st.started = s_client_link.started();
         st.desync_tick = s_desync_tick;
+        st.ready = (st.client == 0) ? s_host_link.ReadyCount(now) : 0;
         return st;
     }
 }

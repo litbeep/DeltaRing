@@ -6,8 +6,6 @@
 #include "mcc/module/patch/CPatch.h"
 #include "offset_mcc.h"
 
-#include "imgui.h"
-
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -25,7 +23,7 @@ namespace MCC::Online {
         std::atomic<bool> s_available{false}; // set last: the render thread's Tick may already be running
         void** s_campaigns = nullptr;
         uint8_t* s_group_limit = nullptr;
-        std::atomic<int> s_halo1_players{0};
+        std::atomic<int> s_halo1_override{0};
 
         uint32_t read_u32(void* base, size_t offset) {
             return *reinterpret_cast<uint32_t*>(reinterpret_cast<char*>(base) + offset);
@@ -83,45 +81,18 @@ namespace MCC::Online {
         }
     }
 
-    int Halo1Players() {
-        return s_halo1_players.load(std::memory_order_relaxed);
+    int Halo1Override() {
+        return s_halo1_override.load(std::memory_order_relaxed);
     }
 
-    bool SetHalo1Players(int n) {
-        if (n != 0 && n != 3 && n != 4)
+    bool SetHalo1Override(int n) {
+        if (n != 0 && n != 2 && n != 3 && n != 4)
             return false;
         if (!s_available || MCC::IsInGame())
             return false;
 
-        s_halo1_players.store(n, std::memory_order_relaxed);
-        LOG_INFO("[Online] Halo 1 players -> {}", n);
+        s_halo1_override.store(n, std::memory_order_relaxed);
+        LOG_INFO("[Online] Halo 1 override -> {}", n);
         return true;
-    }
-
-    void ImGuiContext() {
-        static bool show_window = false;
-        if (ImGui::BeginMainMenuBar()) {
-            ImGui::MenuItem("Online Co-op", nullptr, &show_window);
-            ImGui::EndMainMenuBar();
-        }
-
-        if (!show_window)
-            return;
-
-        if (ImGui::Begin("Online Co-op", &show_window)) {
-            static const char* const kItems[] = {"Off", "3", "4 (experimental)"};
-            static const int kValues[] = {0, 3, 4};
-
-            int current = Halo1Players();
-            int index = (current == 3) ? 1 : (current == 4 ? 2 : 0);
-
-            ImGui::BeginDisabled(!s_available || MCC::IsInGame());
-            if (ImGui::Combo("Halo 1 players", &index, kItems, IM_ARRAYSIZE(kItems)))
-                SetHalo1Players(kValues[index]);
-            ImGui::EndDisabled();
-
-            ImGui::TextWrapped("Every machine needs the same choice and the same build.");
-        }
-        ImGui::End();
     }
 }
