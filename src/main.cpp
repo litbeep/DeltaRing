@@ -1,6 +1,7 @@
 #include "common.h"
 
 #include "input/Input.h"
+#include "bench/Bench.h"
 #include "hook/Hook.h"
 #include "render/Render.h"
 #include "mcc/mcc.h"
@@ -54,6 +55,8 @@ static bool Initialize() {
 
 	LOG_INFO("Initialized mcc.");
 
+    AlphaRing::Bench::Initialize();
+
     LOG_INFO("AlphaRing initialization complete.");
 
     return true;
@@ -72,6 +75,7 @@ static bool Shutdown() {
 
 BOOL APIENTRY DllMain(HANDLE handle, DWORD reason, LPVOID reserved) {
     if (reason == DLL_PROCESS_ATTACH) {
+        AlphaRing::Bench::AttachEarly();
         CreateThread(nullptr, 0, (LPTHREAD_START_ROUTINE)Initialize, nullptr, 0, nullptr);
     } else if (reason == DLL_PROCESS_DETACH) {
         if (reserved == nullptr)

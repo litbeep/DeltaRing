@@ -1,5 +1,6 @@
 #include "Input.h"
 #include "MenuConfig.h"
+#include "bench/Bench.h"
 
 #include "common.h"
 #include "MinHook.h"
@@ -39,6 +40,8 @@ namespace AlphaRing::Input {
                 MH_EnableHook(xInputAddr);
             }
         }
+        // Every read below goes through this pointer, so a bench copy only ever sees its virtual controller.
+        if (AlphaRing::Bench::Enabled()) g_pXInputGetState = &AlphaRing::Bench::GetPadState;
 
         g_menuConfig = MenuConfig::load();
 

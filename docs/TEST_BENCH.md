@@ -1,0 +1,68 @@
+# Test bench: hidden MCC instances, connected by command
+
+Runs two or more copies of MCC on a Windows desktop that is never shown, and connects them in one LAN squad. No Nucleus Co-op,
+no windows, no focus stealing, no sound, no rumble. Method borrowed from IronBlight-MP (`scripts/hidden-desktop.ps1`).
+
+```
+scratch\bench\bench.ps1 setup -Count 2      # once, and again after a game update: builds the game folders (171 MB each)
+scratch\bench\bench.ps1 up -Count 2         # start and connect, about 45 s from cold; -Gentle keeps the PC usable while you play something else
+scratch\bench\bench.ps1 status              # JSON state of each copy
+scratch\bench\bench.ps1 send 0 "state"      # one command to copy 0
+scratch\bench\bench.ps1 shot -Tag name      # pictures in scratch\bench\shots
+scratch\bench\bench.ps1 down                # stops only what `up` started
+```
+
+Run the scripts with `powershell -NoProfile -ExecutionPolicy Bypass -File`. `up` installs `build\WTSAPI32.dll` into the bench copies only,
+so the loop is: `scratch\build.cmd` (builds and runs the tests), `down`, `up`. Logs: `scratch\bench\inst\N\MCC\Binaries\Win64\alpha_ring_info.log`, overwritten at every start.
+
+## Commands inside the game
+`src/bench/Bench.cpp` listens on 127.0.0.1:47700+N, one text command per line, one JSON line back. Commands run on the game thread.
+- `state`: own id, network mode, squad session and members, LAN players, whether in a mission.
+- `lan`: switch to LAN mode. `join xuid=<id>`: join a player from the LAN list.
+- `pad buttons=A ms=120 lx= ly= rx= ry= lt= rt=`: virtual controller.
+- `coop count=3`: Halo 1 player count (0 = the game's own 2, else 3 or 4). Set it on every copy before the mission; without arguments it shows it.
+- `h1`: what Halo 1's simulation holds: tick, players, bodies, positions, engine client number, tick queue, and the mod's tick channel (`link`).
+- `engine exit|restart|checkpoint`: what the pause menu offers. The menu itself does not open on the hidden desktop.
+
+`drive.py` plays a list of steps. First Halo 1 mission on Easy, from the main menu:
+`uv run --no-project python scratch\bench\drive.py 0:A wait=2 0:DOWN 0:A wait=2 0:A wait=2 0:A ingame=25`
+
+Halo 2 through the mission list (starts Cairo Station):
+`... drive.py 0:A wait=2 0:DOWN 0:DOWN 0:A wait=2 0:DOWN 0:A wait=2.5 0:RB 0:RB 0:RB 0:RB wait=1 0:A ingame=25`
+
+With three or more players use the mission list, not Quickstart: Quickstart has its own player check that the mod does not raise.
+The mission list opens on the mission played last, so go `LEFT` nine times first (it stops at mission 1).
+
+**Halo 1 co-op test:** `h1coop.py` sets the player count on every copy, starts a chosen mission, prints one line per second, and at the end compares the
+random seed and all player positions of the copies every 150 ticks. Equal lines mean equal worlds. From `scratch\bench`:
+```
+uv run --no-project python h1coop.py mission=7 seconds=60 move=0,1     # 3 copies, two of them walking and shooting
+uv run --no-project python h1coop.py stock mission=7                   # plain two-player co-op with 2 copies
+uv run --no-project python h1coop.py again mission=2                   # second mission in the same session, after `send 0 "engine exit"`
+```
+
+## How the copies are kept apart
+All of it is off unless `DR_BENCH_PORT` is set, which only `bench.ps1` does.
+
+| What | How | Without it |
+|---|---|---|
+| Settings and saves | own `profile\N`; the mod redirects Windows' known folders | copies overwrite your real `LocalLow\MCC` |
+| Network | copy N only uses 127.0.0.(N+2) | MCC's LAN discovery port (UDP 7551) goes to the first copy only; firewall prompts |
+| Player identity | `xlive64.dll` from the Nucleus handler, own Steam id per profile | every copy signs in as this PC's real Xbox account |
+| Single-instance lock | the mod closes the `Chelankenstein` mutex on its first frame | the second copy exits |
+| `halo1\shaders` | copied per instance, not linked | the second copy fails to set up graphics and crashes when a mission loads |
+| Installed content | `depots.txt` / `DLC.txt` from the Steam manifest | "Missing content" when starting a mission |
+
+It still needs files from `C:\NucleusCoop` (Steam emulator, identity stub) and `%USERPROFILE%\NucleusCoop\PlayerN` (seed profiles), but never runs Nucleus.
+
+## Limits
+- LAN only. It tests game logic and the mod, not internet latency, NAT or real Steam/Xbox sessions.
+- MCC refuses to start a second time while your own copy runs, so close MCC before `up`. Afterwards you can play normally.
+- Each copy uses 2-3 GB of RAM. Close IDA first if memory is short, or start with `-Gentle`: three copies then fit next to a 14 GB game on 32 GB.
+- Three copies at most for now: there is no fourth seed profile.
+- `up` retries a copy that crashes while starting (seen three times: probably an MCC timing bug near exe+0xA283C0).
+
+## The startup crash this uncovered
+47 of the 50 crash reports in the real `LocalLow\MCC\Saved\Crashes` (Sept 4-12) are one bug in the mod: MinHook lists all threads for every hook, that
+Windows call goes through `NtMapViewOfSection`, and MCC's `chrome_elf.dll` redirects it a moment before the redirect works. `src/hook/ThreadSnapshot.cpp`
+lists threads another way. This fix applies to normal play too, once a build with it is deployed.
