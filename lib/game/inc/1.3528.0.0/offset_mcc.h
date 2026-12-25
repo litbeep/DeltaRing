@@ -12,6 +12,8 @@ DefOffset(OFFSET_MCC_PV_GAME_MANAGER, 0x3F7B190) /*0x3F76E50*/ // CGameManager, 
 DefOffset(OFFSET_MCC_PV_DEVICE_MANAGER, 0x4001B78) /*0x3FFFFF8*/ // CDeviceManager*
 DefOffset(OFFSET_MCC_PV_IS_IN_GAME, 0x4000B9F) /*0x3FFCAA7*/ // bool
 DefOffset(OFFSET_MCC_PV_GAME_GLOBAL, 0x4000BC8) /*0x3FFCAC0*/ // CGameGlobal*
+DefOffset(OFFSET_MCC_PV_CAMPAIGNS, 0x4000C40) // campaign database pointer
+DefOffset(OFFSET_MCC_REMOTE_PLAYER_LIMIT, 0x513844) // the 2 in `cmp eax, 2` that limits a Halo 1/2 campaign group
 
 DefOffset(OFFSET_MCC_WS_PF_MODULELOAD, 0x1DFD5C) /*0x42F168*/
 DefOffset(OFFSET_MCC_WS_PF_MODULEUNLOAD, 0x1E00C0) /*0x42F4CC*/

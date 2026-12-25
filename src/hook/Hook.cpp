@@ -33,7 +33,8 @@ namespace AlphaRing::Hook {
     // An MCC build we look offsets up in has to have every one of the executable's, but these, which nothing uses
     // yet. (Not the XUID lookup: without its hook a split-screen player changing team freezes the game.)
     static bool Optional(const AlphaRing::Offset& offset) {
-        for (const AlphaRing::Offset* optional : {&OFFSET_MCC_PF_GET_PROFILE, &OFFSET_MCC_PV_WINDOWFOCUSED})
+        for (const AlphaRing::Offset* optional : {&OFFSET_MCC_PF_GET_PROFILE, &OFFSET_MCC_PV_WINDOWFOCUSED,
+                                                  &OFFSET_MCC_PV_CAMPAIGNS, &OFFSET_MCC_REMOTE_PLAYER_LIMIT})
             if (&offset == optional) return true;
         return strncmp(offset.name, "OFFSET_MCC_WS_", 14) == 0; // the Windows Store build's
     }
@@ -53,7 +54,9 @@ namespace AlphaRing::Hook {
         bool result;
         char buffer[1024];
 
-        result = MH_Initialize() == MH_OK;
+        // The test bench has to hook sockets even earlier, from DllMain.
+        const MH_STATUS status = MH_Initialize();
+        result = status == MH_OK || status == MH_ERROR_ALREADY_INITIALIZED;
 
         assertm(result, "failed to initialize minhook");
 

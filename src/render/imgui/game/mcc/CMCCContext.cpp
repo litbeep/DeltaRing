@@ -3,6 +3,7 @@
 #include "global/Global.h"
 
 #include "mcc/network/Network.h"
+#include "mcc/online/Online.h"
 #include "mcc/splitscreen/Splitscreen.h"
 #include "mcc/spawn/Spawn.h"
 #include "mcc/hud/Hud.h"
@@ -63,6 +64,8 @@ void CMCCContext::render() {
     MCC::Spawn::ImGuiContext();
 
     MCC::Hud::ImGuiContext();
+
+    MCC::Online::ImGuiContext();
 
     MCC::Network::ImGuiContext();
 

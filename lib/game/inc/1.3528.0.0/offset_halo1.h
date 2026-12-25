@@ -110,3 +110,28 @@ DefOffset(OFFSET_HALO1_PV_HIDDEN_OBJECT_CAMERA, 0x1B87A20) // bool on, int16 mod
 DefOffset(OFFSET_HALO1_PF_HUD_CALCULATE_POINT, 0xB56A58) // (player, placement, header, -, bool, float, short2* out, int mcc element)
 DefOffset(OFFSET_HALO1_PV_HUD_VIEWPORT_BOUNDS, 0x29AF2F0) // int16 top, left, bottom, right of the view being drawn
 DefOffset(OFFSET_HALO1_PV_HUD_DRAWING_PLAYER, 0x29AF2B8) // int16 local player whose HUD is being drawn
+
+// Online co-op (module/entry/halo1/online.cpp)
+DefOffset(OFFSET_HALO1_PF_TICK_APPEND, 0x58CF0) // uintptr_t (array*, record*) - appends a lockstep tick record
+DefOffset(OFFSET_HALO1_PF_COOP_FRAME, 0x56770) // char (a1, a2, a3) - once per frame before the game loop: how many ticks may run
+DefOffset(OFFSET_HALO1_PF_COOP_SEND_INPUT, 0x56420) // void () - sends local input to the co-op partner
+DefOffset(OFFSET_HALO1_PF_COOP_TICK_POP, 0x57100) // int64_t (out*) - pops the next tick from the client queue
+DefOffset(OFFSET_HALO1_PF_COOP_TICK_ACTIONS, 0xAB1324) // char (slots*, mask*) - fills one tick's player actions, before it's simulated
+DefOffset(OFFSET_HALO1_PF_COOP_SETUP, 0x67AB0) // void (a1, a2, a3, a4, a5) - writes player count and owned player
+DefOffset(OFFSET_HALO1_PF_COOP_CREATE_PLAYERS, 0xAC3484) // void () - allocates one player per player count
+DefOffset(OFFSET_HALO1_PF_TRANSPORT_PUMP, 0x20E3B0) // void (self) - the engine's network transport, on its main thread
+DefOffset(OFFSET_HALO1_PF_MATCHMAKE, 0x65F70) // void (a1, a2) - engine matchmaking worker
+DefOffset(OFFSET_HALO1_PF_SCRIPT_EVENT_ID, 0x5DAE0) // int (context, name) - looks up a script event id
+DefOffset(OFFSET_HALO1_PF_SCRIPT_EVENT_FIRE, 0x189120) // int64_t (context, id, args*) - fires a script event
+DefOffset(OFFSET_HALO1_PV_COOP_CLIENT_QUEUE, 0x1BA39D8) // tick queue data*; int count at +8
+DefOffset(OFFSET_HALO1_PV_COOP_HOST_QUEUE, 0x1BA39E8) // host's outgoing lockstep tick queue
+DefOffset(OFFSET_HALO1_PV_COOP_TICKS, 0x1BA39F8) // int: ticks received
+DefOffset(OFFSET_HALO1_PV_COOP_NEXT_TICK, 0x1B7AA70) // int: next expected tick index
+DefOffset(OFFSET_HALO1_PV_COOP_SEND_SKIN, 0x1BE96F8) // byte: send skin message flag
+DefOffset(OFFSET_HALO1_PV_COOP_PARTNER, 0x1BE96FC) // int: host's single tick partner client id
+DefOffset(OFFSET_HALO1_PV_COOP_HOST_ID, 0x1BE9700) // uint64_t: host network id
+DefOffset(OFFSET_HALO1_PV_COOP_SESSION, 0x2E3B478) // active co-op session pointer
+DefOffset(OFFSET_HALO1_PV_COOP_SESSIONS, 0x2E3CE50) // session holder pointer
+DefOffset(OFFSET_HALO1_PV_COOP_OWNED_PLAYER, 0x1B7B4AC) // int32_t: local-player selector
+DefOffset(OFFSET_HALO1_PV_GAME_TIME, 0x2E9FD68) // game time globals*; int tick at +12
+DefOffset(OFFSET_HALO1_PV_RANDOM_SEED, 0x2EA74F8) // uint32_t: simulation random seed

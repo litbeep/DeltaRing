@@ -36,6 +36,11 @@ const OffsetPatterns kMccPatterns[] = {
     {&OFFSET_MCC_PV_GAME_GLOBAL, 0x4000bc8, Data, {
         Rel("48 8B 1D ?? ?? ?? ?? 4C 8D 45 10 48 8D 55 30 48 8D 4D 98 E8", 0x3, 0x7, 0x0),
         Rel("48 8B 1D ?? ?? ?? ?? 49 8B F0 4C 8B C2 48 8B FA 48 8D 54 24 20", 0x3, 0x7, 0x0)}},
+    {&OFFSET_MCC_PV_CAMPAIGNS, 0x4000c40, Data, {
+        Rel("4C 8B 3D ?? ?? ?? ?? 4C 89 7C 24 40 45 33 E4 45 8A F4 33 D2", 0x3, 0x7, 0x0),
+        Rel("48 8B 05 ?? ?? ?? ?? 44 8B C9 83 CA FF 48 8B 88 C0 41 00 00", 0x3, 0x7, 0x0)}},
+    {&OFFSET_MCC_REMOTE_PLAYER_LIMIT, 0x513844, Code, {
+        At("83 F8 02 76 ?? 4C 8D 05 ?? ?? ?? ?? 48 8D 15 ?? ?? ?? ?? 41 B1 01 C7 44 24 28 6C 97 C7 53", 0x2)}},
     {&OFFSET_MCC_WS_PF_MODULELOAD, 0x1dfd5c, Code, {}}, // Windows Store build: known build only
     {&OFFSET_MCC_WS_PF_MODULEUNLOAD, 0x1e00c0, Code, {}}, // Windows Store build: known build only
     {&OFFSET_MCC_WS_PF_DELTA_TIME, 0x585cbc, Code, {}}, // Windows Store build: known build only

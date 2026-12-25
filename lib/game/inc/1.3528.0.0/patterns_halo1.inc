@@ -276,4 +276,71 @@ const OffsetPatterns kHalo1Patterns[] = {
     {&OFFSET_HALO1_PV_HUD_DRAWING_PLAYER, 0x29af2b8, Data, {
         Rel("0F B7 35 ?? ?? ?? ?? B8 03 00 00 00 66 B9 04 00 66 3B F8 75", 0x3, 0x7, 0x0),
         Rel("0F BF 0D ?? ?? ?? ?? 89 4D 67 48 8B C8 48 C1 E9 10 48 89 45 6F", 0x3, 0x7, 0x0)}},
+    {&OFFSET_HALO1_PF_TICK_APPEND, 0x58cf0, Code, {
+        At("48 8B C4 48 89 58 18 57 48 81 EC 90 00 00 00 48 8B D9", 0x0),
+        Rel("C7 84 24 88 00 00 00 00 00 00 00 E8 ?? ?? ?? ?? FF 05 ?? ?? ?? ?? B0 01", 0xc, 0x10, 0x0)}},
+    {&OFFSET_HALO1_PF_COOP_FRAME, 0x56770, Code, {
+        At("48 8B C4 57 41 54 41 55 41 56 41 57 48 81 EC B0 00 00 00 48 C7 44 24 30 FE FF FF FF 48 89 58 08", 0x0),
+        Rel("E8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 85 C0 74 ?? 38 18 74 ?? 0F BF 58 10", 0x1, 0x5, 0x0)}},
+    {&OFFSET_HALO1_PF_COOP_SEND_INPUT, 0x56420, Code, {
+        At("4C 8B DC 57 48 83 EC 40 49 C7 43 D8 FE FF FF FF 49 89 5B 08 49 89 6B 10 49 89 73 18 48 8B 15", 0x0),
+        Rel("7E ?? 0F 11 05 ?? ?? ?? ?? 0F 10 47 20 0F 11 0D ?? ?? ?? ?? 0F 11 05 ?? ?? ?? ?? E8 ?? ?? ?? ?? EB", 0x1c, 0x20, 0x0)}},
+    {&OFFSET_HALO1_PF_COOP_TICK_POP, 0x57100, Code, {
+        At("40 53 48 81 EC A0 00 00 00 48 8B D9 E8 ?? ?? ?? ?? 84 C0 0F 84", 0x0),
+        Rel("E8 ?? ?? ?? ?? 85 C0 0F 84 ?? ?? ?? ?? 48 8D 45 D7 48 C7 45 87 02 00 00 00", 0x1, 0x5, 0x0)}},
+    {&OFFSET_HALO1_PF_COOP_TICK_ACTIONS, 0xab1324, Code, {
+        At("48 89 5C 24 18 55 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 D9 48 81 EC C0 00 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 45 17 48 8B FA", 0x0),
+        Rel("48 8D 4E 0C E8 ?? ?? ?? ?? 48 8B 8C 24 40 01 00 00 48 33 CC", 0x5, 0x9, 0x0)}},
+    {&OFFSET_HALO1_PF_COOP_SETUP, 0x67ab0, Code, {
+        At("48 89 54 24 10 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 50 FD FF FF", 0x0)}},
+    {&OFFSET_HALO1_PF_COOP_CREATE_PLAYERS, 0xac3484, Code, {
+        At("48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 80 3D ?? ?? ?? ?? 00 74", 0x0),
+        Rel("66 89 05 ?? ?? 3D 02 48 8D 0D ?? ?? ?? ?? 44 8D 40 60 E8 ?? ?? ?? ?? E8 ?? ?? ?? ?? E8 ?? ?? ?? ?? E8", 0x1d, 0x21, 0x0)}},
+    {&OFFSET_HALO1_PF_TRANSPORT_PUMP, 0x20e3b0, Code, {
+        At("48 8B C4 55 41 54 41 55 41 56 41 57 48 8D A8 28 F7 FF FF 48 81 EC B0 09 00 00 48 C7 45 F0 FE FF FF FF", 0x0),
+        Rel("E8 ?? ?? ?? ?? 48 8B 35 ?? ?? ?? ?? 33 ED 8B FD 39 6E 20 7E ?? 48 89 5C 24 38", 0x1, 0x5, 0x0)}},
+    {&OFFSET_HALO1_PF_MATCHMAKE, 0x65f70, Code, {
+        At("48 8B C4 55 41 54 41 55 41 56 41 57 48 8D A8 C8 FC FF FF 48 81 EC 10 04 00 00 48 C7 45 18 FE FF FF FF", 0x0)}},
+    {&OFFSET_HALO1_PF_SCRIPT_EVENT_ID, 0x5dae0, Code, {
+        At("48 89 5C 24 10 48 89 4C 24 08 57 48 83 EC 20 80 3A 00", 0x0),
+        Rel("E8 ?? ?? ?? ?? 4C 8D 44 24 58 8B D0 E8 ?? ?? ?? ?? 90 48 8D 4C 24 68 E8", 0x1, 0x5, 0x0)}},
+    {&OFFSET_HALO1_PF_SCRIPT_EVENT_FIRE, 0x189120, Code, {
+        At("4C 89 44 24 18 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 E1", 0x0),
+        Rel("45 33 C0 8B D0 E8 ?? ?? ?? ?? 48 8B 5C 24 38 48 83 C4 20 5F", 0x6, 0xa, 0x0)}},
+    {&OFFSET_HALO1_PV_COOP_CLIENT_QUEUE, 0x1ba39d8, Data, {
+        Rel("48 8B 05 ?? ?? ?? ?? FF 05 ?? ?? ?? ?? 0F 29 B4 24 90 00 00 00 0F 10 08", 0x3, 0x7, 0x0),
+        Rel("4C 8B 15 ?? ?? ?? ?? 44 8B 0D ?? ?? ?? ?? 45 85 C9 7E ?? 45 0F B6 F7 49 8D 42 60", 0x3, 0x7, 0x0)}},
+    {&OFFSET_HALO1_PV_COOP_HOST_QUEUE, 0x1ba39e8, Data, {
+        Rel("48 8B 05 ?? ?? ?? ?? 0F 10 04 07 41 0F 11 07 0F 10 4C 07 10", 0x3, 0x7, 0x0),
+        Rel("89 B4 24 A8 00 00 00 48 8D 54 24 40 48 8D 0D ?? ?? ?? ?? E8", 0xf, 0x13, 0x0)}},
+    {&OFFSET_HALO1_PV_COOP_TICKS, 0x1ba39f8, Data, {
+        Rel("FF 05 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? 89 84 24 84 00 00 00 FF C0 89 05", 0x2, 0x6, 0x0),
+        Rel("8B 05 ?? ?? ?? ?? FF C8 41 89 42 34 8B 05 ?? ?? ?? ?? FF C8 41 89 42 48", 0x2, 0x6, 0x0)}},
+    {&OFFSET_HALO1_PV_COOP_NEXT_TICK, 0x1b7aa70, Data, {
+        Rel("89 05 ?? ?? ?? ?? 89 B4 24 A8 00 00 00 48 8D 54 24 40 48 8D 0D", 0x2, 0x6, 0x0),
+        Rel("44 8B 0D ?? ?? ?? ?? 45 8D 59 FF 45 89 5A 3C 49 89 5A 40 44 8B 05", 0x3, 0x7, 0x0)}},
+    {&OFFSET_HALO1_PV_COOP_SEND_SKIN, 0x1be96f8, Data, {
+        Rel("C6 05 ?? ?? ?? ?? 00 48 8B 4C 24 28 48 85 C9 74 ?? 48 8B 01 48 8D 54 24 20", 0x2, 0x7, 0x0),
+        Rel("C6 05 ?? ?? ?? ?? 01 C6 05 ?? ?? ?? ?? 00 4C 89 2D ?? ?? ?? ?? 48 8D 05 ?? ?? ?? ?? 49 89 45 08", 0x2, 0x7, 0x0)}},
+    {&OFFSET_HALO1_PV_COOP_PARTNER, 0x1be96fc, Data, {
+        Rel("48 63 05 ?? ?? ?? ?? 48 63 4C 82 58 83 F9 FF 74 ?? 48 69 C9 18 01 00 00", 0x3, 0x7, 0x0),
+        Rel("8B 0D ?? ?? ?? ?? BF 01 00 00 00 D3 E7 E8 ?? ?? ?? ?? 48 8B CB 48 03 C9", 0x2, 0x6, 0x0)}},
+    {&OFFSET_HALO1_PV_COOP_HOST_ID, 0x1be9700, Data, {
+        Rel("4C 89 25 ?? ?? ?? ?? C7 05 ?? ?? ?? ?? 00 00 FF FF 0F B7 85 44 03 00 00", 0x3, 0x7, 0x0),
+        Rel("E9 ?? ?? ?? ?? 0F B7 05 ?? ?? ?? ?? 66 C1 C0 08 66 89 05 ?? ?? CB 02 0F B7 05", 0x8, 0xc, 0x0)}},
+    {&OFFSET_HALO1_PV_COOP_SESSION, 0x2e3b478, Data, {
+        Rel("49 89 73 18 48 8B 15 ?? ?? ?? ?? 48 85 D2 0F 84 ?? ?? ?? ?? 48 8B 52 30", 0x7, 0xb, 0x0),
+        Rel("48 8B 15 ?? ?? ?? ?? 8B D9 48 85 D2 0F 84 ?? ?? ?? ?? 48 8B 52 30 48 85 D2", 0x3, 0x7, 0x0)}},
+    {&OFFSET_HALO1_PV_COOP_SESSIONS, 0x2e3ce50, Data, {
+        Rel("48 89 73 18 48 89 73 20 48 89 73 28 48 89 1D ?? ?? ?? ?? EB", 0xf, 0x13, 0x0),
+        Rel("4C 8B 74 24 60 48 8B 05 ?? ?? ?? ?? 83 78 18 00 75 ?? 48 8B DE", 0x8, 0xc, 0x0)}},
+    {&OFFSET_HALO1_PV_COOP_OWNED_PLAYER, 0x1b7b4ac, Data, {
+        Rel("F3 44 0F 10 54 24 38 8B 7C 24 30 83 3D ?? ?? ?? ?? 00 0F 8D", 0xd, 0x12, 0x0),
+        Rel("40 0F B6 F6 83 3D ?? ?? ?? ?? 00 B8 01 00 00 00 0F 4C F0 EB", 0x6, 0xb, 0x0)}},
+    {&OFFSET_HALO1_PV_GAME_TIME, 0x2e9fd68, Data, {
+        Rel("48 8B 05 ?? ?? ?? ?? 48 8D 4C 24 30 48 8B 5C 24 28 48 2B 1D", 0x3, 0x7, 0x0),
+        Rel("48 8B 05 ?? ?? ?? ?? F3 0F 10 40 24 F3 0F 59 40 20 F3 0F 5C C8", 0x3, 0x7, 0x0)}},
+    {&OFFSET_HALO1_PV_RANDOM_SEED, 0x2ea74f8, Data, {
+        Rel("69 05 ?? ?? ?? ?? 0D 66 19 00 44 8B C6 8B CF 05 5F F3 6E 3C", 0x2, 0xa, 0x0),
+        Rel("89 05 ?? ?? ?? ?? F3 0F 10 86 44 02 00 00 8B 8B D4 01 00 00", 0x2, 0x6, 0x0)}},
 };

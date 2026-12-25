@@ -26,4 +26,17 @@ namespace Halo1::Entry {
     namespace HotJoin {
         void Start(bool on); // as a mission starts (graphics.cpp): whether it's a hot-join one (hotjoin.cpp)
     }
+
+    namespace Online {
+        struct Status {
+            int client = -1;
+            int end = 0;
+            int next = 0;
+            int waiting = 0;
+            int desync_tick = -1;
+            bool active = false;
+            bool started = false;
+        };
+        Status GetStatus();
+    }
 }

@@ -38,7 +38,7 @@ private:
     // Halo Reach reached the old limit of 20 with the FOV baseline seam (5
     // hooks); the append assert compiles out in Release, so overflow would be
     // silent. Keep headroom.
-    inline static const int MAX_ENTRY = 32;
+    inline static const int MAX_ENTRY = 64;
     int entryCount;
     Entry* entryArray[MAX_ENTRY];
     inline static const int MAX_CALLBACK = 4;

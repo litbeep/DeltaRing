@@ -1,0 +1,60 @@
+# Online campaign co-op with more than 2 players
+
+Addresses are for MCC 1.3528.0.0. "Read" means read in the shipping binary, "measured" means seen on the [test bench](TEST_BENCH.md) or in logs.
+Names of Halo 1 functions come from the symbols of the 2011 Xbox 360 Anniversary build.
+
+**State:** in Halo CE a third machine loads the mission, catches up and simulates the same world as the host. Its own controller does nothing yet. Halo 2 is not working with 3 yet.
+Everything was tested on one PC with hidden copies, never over the internet.
+
+## How Halo CE co-op works (read)
+
+It is lockstep: machines exchange only inputs ("ticks", 30 per second), and every machine simulates the whole world. Nothing else is synchronized.
+
+- The host collects one tick at `0xAB14E0`, appends it at `0x58CF0` (every append goes through there, also the "state" ticks for checkpoint, restart and cutscenes) and sends it at `0x55F60`.
+- Exactly **two** machines are built in: a tick holds two 48-byte player actions, the host stores one remote input and sends to one peer (`0x1BE96FC`), and a client answers to peer `1 - own id` (`0x56420`).
+- The simulation itself is not limited to two: `0xAD0720` applies 16 action slots, selected by a bit mask. The player list (`0xACF1F0`) has 16 entries.
+- A tick record is 108 bytes: 2 x 48 action, `+96` state (0 = normal tick), `+100` index (starts at 1, only grows until the DLL is unloaded), `+104` time.
+- Client side: `0x554B0` receives and queues, `0x56770` runs once per frame and decides how many ticks may run, `0x57100` pops one, `0xAB1324` puts its actions into slots 0 and 1. With 16 or more ticks
+  queued the client runs all of them in one frame; below that it speeds up by at most 5 %.
+- `0xA997B8` reads the local controllers. On a client the action goes to `0x2B226F8` and from there to `0x56420`, once per local player.
+- The host waits up to 20 s at the start for the client-ready byte `0x2B2101B` (`0xAB07D8`), and pauses when its partner is 64 ticks behind.
+- `0x67AB0` sets a co-op game up. It takes the last other machine in the session as the partner and hard-codes 2 players (`0x1B7B910`). Which client that is depends on who connects first.
+- `0x2EA74F8` is the simulation's random seed. If two machines have the same seed at the same tick, their worlds match.
+
+## What the mod does
+
+`src/mcc/online/TickLink.h` is the protocol: unreliable packets on MCC network channel 1102, the client confirms the next tick it needs, the host repeats what is unconfirmed. No engine code, tested by
+`tests/tick_link_test.cpp`. `src/mcc/module/entry/halo1/online.cpp` is the engine side, `src/mcc/online/Online.cpp` holds the setting and the lobby limits.
+
+- **Lobby:** the campaign's player limits (database behind `0x4000C40`) and the group check at MCC `0x513844` go from 2 to 4.
+- **Player count and owner:** after setup and before the players are created, the count is raised and each machine owns the player with its client number.
+  Offline games are left alone. The count is chosen in the overlay (F1, "Online Co-op") and must be the same on every machine; making it automatic is planned.
+- **Host:** records every tick and sends it to each extra machine that asks. All ticks are kept (12 MB per hour), so a machine can join late.
+- **Third machine:** gets ticks fed into the engine's own queue before `0x56770`, at most 30 per frame. `0x56420` is skipped there, because `1 - 2` is not a valid peer.
+- **Start:** a third machine finishes matchmaking about 4 s after the host has started and misses the script event `Request_StartGame`. The mod fires it there (`0x5DAE0` gives the id, `0x189120` fires it).
+- **Drift check:** each tick carries the host's random seed. The first difference is logged as `[CT] DESYNC` with the tick.
+
+Simulated, 40 s late join: caught up in 1 to 5 s with up to 5 % packet loss and 40 to 300 ms round trip, then 7 to 33 kB/s per machine.
+
+MCC's `network_send` is the unreliable call (at most 1196 bytes), `network_send_direct` the reliable one (at most 15360). The last argument of all three calls is a channel number; the engine uses 1002 and 1009, MCC 103.
+Packets on a channel nobody reads pile up in memory, so the mod only sends to machines that spoke first.
+
+## What the missions do with a third player (measured)
+
+- **Scripts move two players.** They address `(list_get (players) 0)` and `1`. The list (`0xC56F98`) seems to come out in reverse order, so with three players the host is left out: in The Library it stays in the cutscene
+  room. `src/mcc/module/entry/halo1/hotjoin.cpp` already knows how to put a player beside a teammate.
+- **Two starting places per mission.** In "Halo" player 3 gets a body when someone steps off one of them. In "The Truth and Reconciliation" it started outside the dropship.
+- **Losing any machine ends the mission for all** after about 14 s, as stock co-op does when the partner is lost. The handler is `0x55C40`.
+
+## Halo 2 (read; one failed run)
+
+- `synchronous-update` carries 16 players and 17 machines, `synchronous-actions` 4 players per machine, so three machines should fit.
+- With 3 machines the mission starts, both clients stay on "Starting game...", and the session drops after about 40 s. With 2 machines the same steps work.
+- Suspects: when the host prepares a campaign (`0x893950`) it sets max players 2 (`0x893CA4`) and max peers 1 (`0x893CB1`); the launcher (`0x39A00`, state 9) waits for a number of joined machines. Check first
+  whether the third machine simply misses the start message, as in Halo CE.
+
+## Dead ends
+
+- **Getting a third machine through Halo CE's own lobby admission** (30 test builds in September). Even a perfect 3-machine lobby has no way to carry the third machine's ticks, and forcing the host to wait for it
+  stopped everyone from playing in all 10 logged runs.
+- **Dropping ticks that arrive early.** On a jittery link with a 300 ms round trip the late machine then never caught up.
