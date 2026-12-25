@@ -42,6 +42,9 @@ DefOffset(OFFSET_HALO1_PF_SCRIPT_ENTER_VEHICLE, 0xB062C4) // void (int unit, int
 DefOffset(OFFSET_HALO1_PF_SCRIPT_LOAD_VEHICLE, 0xB067AC) // short (int vehicle, const char* seats, int object_list) - vehicle_load_magic
 DefOffset(OFFSET_HALO1_PF_SCRIPT_EXIT_VEHICLE, 0xB06EC8) // void (int unit) - unit_exit_vehicle
 DefOffset(OFFSET_HALO1_PF_SCRIPT_SUSPEND, 0xB064B0) // void (int unit, char on) - unit_suspended
+DefOffset(OFFSET_HALO1_PF_SCRIPT_ADD_EQUIPMENT, 0xB1DB54) // uint* (short function, unsigned thread, char, int64) - the script function player_add_equipment itself
+DefOffset(OFFSET_HALO1_PF_ADD_EQUIPMENT, 0xAD0174) // char (int unit, short profile, char reset) - hands out a starting profile's weapons: the above, and each spawn
+DefOffset(OFFSET_HALO1_PF_CINEMATIC_STOP, 0xAC706C) // void (int64) - cinematic_stop, only scripts call it
 DefOffset(OFFSET_HALO1_PF_UNIT_PLACE_AT, 0xBB019C) // char (int unit, int beside, float* point, int64, float spread, char, int64, char) - moves the unit there if a body fits and, with beside, sees it; unit -1 only tests
 DefOffset(OFFSET_HALO1_PF_TRIGGER_CONTAINS, 0xB720A0) // char (short trigger_volume, float* point)
 DefOffset(OFFSET_HALO1_PF_COLLISION_RAY, 0xB913FC) // char (int flags, float* from, float* vector, int ignore_object, void* result) - fraction at +0x14, object hit at +0x38
@@ -137,6 +140,11 @@ DefOffset(OFFSET_HALO1_PF_COOP_CREATE_PLAYERS, 0xAC3484) // void () - allocates 
 DefOffset(OFFSET_HALO1_PF_CREATE_PLAYER, 0xACF984) // int (a1, int a2, int16 local slot or -1, a4) - allocates one player
 DefOffset(OFFSET_HALO1_PF_LOCAL_INPUT, 0xA997B8) // char (a1, int ticks) - once per frame: reads local slots 0-3 in order, on a client then sends each
 DefOffset(OFFSET_HALO1_PF_TRANSPORT_PUMP, 0x20E3B0) // void (self) - the engine's network transport, on its main thread
+DefOffset(OFFSET_HALO1_PF_LINK_STEP, 0x23B2F0) // int (link*, packet*) - every frame per connection: writes its next handshake packet if one is due (every 500 ms), gives up after 5; its size, -1: none
+DefOffset(OFFSET_HALO1_PV_LINK_NUMBER, 0x2E3C13C) // int: number of the connection opened last, 0 when the DLL is loaded
+DefOffset(OFFSET_HALO1_PF_TRANSPORT_UPDATE, 0x1D13F0) // int (transport*) - every 100 ms: writes the queued messages for the first machine in the list not served for 100 ms; its client number, -1: none
+DefOffset(OFFSET_HALO1_PF_TRANSPORT_FLUSH, 0x1D1B90) // void (transport*) - sends what the above wrote
+DefOffset(OFFSET_HALO1_PV_TRANSPORT_TARGET, 0x1B7AC4C) // int: client number being written to, -1 between packets
 DefOffset(OFFSET_HALO1_PF_MATCHMAKE, 0x65F70) // void (a1, a2) - engine matchmaking worker
 DefOffset(OFFSET_HALO1_PF_SCRIPT_EVENT_ID, 0x5DAE0) // int (context, name) - looks up a script event id
 DefOffset(OFFSET_HALO1_PF_SCRIPT_EVENT_FIRE, 0x189120) // int64_t (context, id, args*) - fires a script event

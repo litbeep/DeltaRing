@@ -7,6 +7,7 @@
 
 #include "global/Global.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -205,6 +206,12 @@ namespace Halo1::Entry::Regroup {
                               {"P-riderRB01", "P-riderRF"}, {"P-riderLB", "P-riderLF"},   {"P-riderRB", "P-riderRF"},
                               {"P-riderLM", "P-riderLF"},   {"P-riderRM", "P-riderRF"}};
 
+    // Whoever sits there steers. `label` is the one in the tag, after the seat's flags (4: driver).
+    bool IsDriver(const char* label) {
+        size_t length = strnlen(label, 32);
+        return (*(const unsigned*)(label - 4) & 4) != 0 || (length >= 6 && _strnicmp(label + length - 6, "driver", 6) == 0);
+    }
+
     // The unit sits in one of the back seats, where a player only gets through SeatExtras.
     bool InBack(__int64 module, int unit) {
         int vehicle = Vehicle(module, unit);
@@ -220,7 +227,9 @@ namespace Halo1::Entry::Regroup {
     // back, sides alternating. The game skips taken and unknown seats, and those whose name the unit has no animation
     // for; a player only has the front two's. It looks the animation up as the unit sits down, so for that moment a
     // seat behind carries the front one's name.
-    void SeatExtras(__int64 module, const Party& party, int vehicle, void* enter) {
+    // `before`: the vehicle the anchor was in before the script's call. Only when that call seated the anchor do the extras
+    // get seats in something that isn't a pelican; a script may also put others in a vehicle a player already drives.
+    void SeatExtras(__int64 module, const Party& party, int vehicle, int before, void* enter) {
         if (enter == nullptr || party.count == 0 || vehicle == -1 || Vehicle(module, party.anchor) != vehicle) return;
         for (int k = 0; k < party.count; ++k) {
             int unit = party.unit[k];
@@ -241,22 +250,36 @@ namespace Halo1::Entry::Regroup {
             for (auto& seat : kFront) seated = seated || sit(seat);
             if (HotJoin::Available()) // its hook runs Update, the way out of these
                 for (int n = 0; n < 8 && !seated; ++n) seated = sit(kBack[(k + n) % 8]);
+            // Not a pelican, such as the warthog a mod's cutscene drives in: any seat a player can sit in but the driver's.
+            constexpr int kMostSeats = 32;
+            for (int n = 0; n < kMostSeats && !seated && before != vehicle; ++n) {
+                const char* label = SeatLabel(module, vehicle, nullptr, n);
+                if (label == nullptr) break;
+                if (label[0] != 0 && strnlen(label, 32) < 32 && !IsDriver(label)) seated = sit({label, nullptr});
+            }
             Log(module, party.index[k], seated ? "seated with the anchor" : "found no seat", party.anchor);
         }
+    }
+
+    int AnchorVehicle(__int64 module) {
+        int anchor = Extras(module).anchor;
+        return anchor == -1 ? -1 : Vehicle(module, anchor);
     }
 
     Halo1Entry(entry_enter, OFFSET_HALO1_PF_SCRIPT_ENTER_VEHICLE, void, enter_vehicle, int unit, int vehicle,
                const char* seat) {
         __int64 module = entry_enter.m_target - entry_enter.m_offset;
+        int before = AnchorVehicle(module);
         ((enter_vehicle_t)entry_enter.m_pOriginal)(unit, vehicle, seat);
-        SeatExtras(module, Extras(module), vehicle, entry_enter.m_pOriginal);
+        SeatExtras(module, Extras(module), vehicle, before, entry_enter.m_pOriginal);
     }
 
     Halo1Entry(entry_load, OFFSET_HALO1_PF_SCRIPT_LOAD_VEHICLE, short, load_vehicle, int vehicle, const char* seats,
                int object_list) {
         __int64 module = entry_load.m_target - entry_load.m_offset;
+        int before = AnchorVehicle(module);
         short loaded = ((load_vehicle_t)entry_load.m_pOriginal)(vehicle, seats, object_list);
-        SeatExtras(module, Extras(module), vehicle, entry_enter.m_pOriginal);
+        SeatExtras(module, Extras(module), vehicle, before, entry_enter.m_pOriginal);
         return loaded;
     }
 
@@ -314,6 +337,32 @@ namespace Halo1::Entry::Regroup {
         }
     }
 
+    // Weapons a script hands to the anchor. The same function arms every player who spawns, which must stay theirs alone.
+    thread_local bool t_script_equipment = false;
+
+    Halo1Entry(entry_script_equipment, OFFSET_HALO1_PF_SCRIPT_ADD_EQUIPMENT, unsigned*, script_add_equipment, short function,
+               unsigned thread, char first, __int64 a4) {
+        bool before = t_script_equipment;
+        t_script_equipment = true;
+        unsigned* result = ((script_add_equipment_t)entry_script_equipment.m_pOriginal)(function, thread, first, a4);
+        t_script_equipment = before;
+        return result;
+    }
+
+    Halo1Entry(entry_equipment, OFFSET_HALO1_PF_ADD_EQUIPMENT, char, add_equipment, int unit, short profile, char reset) {
+        auto original = (add_equipment_t)entry_equipment.m_pOriginal;
+        __int64 module = entry_equipment.m_target - entry_equipment.m_offset;
+        char result = original(unit, profile, reset);
+        if (!t_script_equipment || unit == -1) return result;
+        Party party = Extras(module);
+        if (unit != party.anchor) return result;
+        for (int k = 0; k < party.count; ++k) {
+            original(party.unit[k], profile, reset);
+            Log(module, party.index[k], "equipped", party.anchor);
+        }
+        return result;
+    }
+
     // A cutscene freezes players it parks. Unfreezing any player unfreezes them all: who the anchor is may have changed.
     Halo1Entry(entry_suspend, OFFSET_HALO1_PF_SCRIPT_SUSPEND, void, unit_suspended, int unit, char on) {
         auto original = (unit_suspended_t)entry_suspend.m_pOriginal;
@@ -343,6 +392,33 @@ namespace Halo1::Entry::Regroup {
         }
     }
 
+    // A cutscene can drive the players off in something with too few seats, such as the warthog at the start of Cursed
+    // Halo's The Maw. As it ends, an extra who is on foot and nowhere near the players the mission knows is put beside the
+    // anchor.
+    Halo1Entry(entry_cinematic_stop, OFFSET_HALO1_PF_CINEMATIC_STOP, void, cinematic_stop, __int64 a1) {
+        ((cinematic_stop_t)entry_cinematic_stop.m_pOriginal)(a1);
+        __int64 module = entry_cinematic_stop.m_target - entry_cinematic_stop.m_offset;
+        Party party = Extras(module);
+        constexpr float kLeftBehind = 30.0f;
+        for (int k = 0; k < party.count; ++k) {
+            int unit = party.unit[k];
+            if (Vehicle(module, unit) != -1) continue;
+            Point at = Origin(module, unit), spot;
+            bool near_ = false;
+            for (int i = 0; i < kPlayers; ++i) {
+                int other = Unit(module, i);
+                if (other == -1 || std::find(party.unit, party.unit + party.count, other) != party.unit + party.count) continue;
+                Point there = Origin(module, other);
+                float x = at.x - there.x, y = at.y - there.y, z = at.z - there.z;
+                near_ = near_ || x * x + y * y + z * z < kLeftBehind * kLeftBehind;
+            }
+            if (near_) continue;
+            bool moved = FindSpot(module, unit, party.anchor, &spot) || FindSpot(module, unit, party.anchor, &spot, true);
+            Log(module, party.index[k], moved ? "caught up after a cutscene" : "left behind by a cutscene, no good spot",
+                party.anchor);
+        }
+    }
+
     // From StartSpot to Settle, within one spawn.
     thread_local int t_anchor = -1;
     thread_local Point t_spot;
@@ -358,22 +434,26 @@ namespace Halo1::Entry::Regroup {
         };
         float* picked = place(start == -1 ? 0 : start); // point, facing
         if (picked == nullptr) return false;
-        int index = player & 0xFFFF, beside = -1;
-        for (int i = kPlayers - 1; i >= 0; --i) {
+        int index = player & 0xFFFF, mates[kPlayers], count = 0;
+        for (int i = 0; i < kPlayers; ++i) {
             int unit = Unit(module, i);
             if (i == index || unit == -1 || Vehicle(module, unit) != -1) continue;
-            beside = i;
+            mates[count++] = i;
             Point at = Origin(module, unit);
             float x = at.x - picked[0], y = at.y - picked[1], z = at.z - picked[2];
             if (start != -1 && x * x + y * y + z * z < kNear * kNear) return false;
         }
-        if (beside == -1) return false;
-        int anchor = Unit(module, beside);
-        if (!FindSpot(module, -1, anchor, &t_spot) && !FindSpot(module, -1, anchor, &t_spot, true)) {
-            LOG_INFO("[RG] player {}: no spot beside player {} (starting place {})", index, beside, start);
+        if (count == 0) return false;
+        // In a tight place, such as the lifeboat Halo opens in, the first teammate may have no room left around them.
+        int beside = -1;
+        for (bool any : {false, true})
+            for (int k = 0; k < count && beside == -1; ++k)
+                if (FindSpot(module, -1, Unit(module, mates[k]), &t_spot, any)) beside = mates[k];
+        if (beside == -1) { // the game asks again until there's room
+            LOG_INFO("[RG] player {}: no spot beside anybody (starting place {})", index, start);
             return false;
         }
-        t_anchor = anchor;
+        t_anchor = Unit(module, beside);
         memcpy(spot, &t_spot, sizeof t_spot);
         spot[3] = picked[3];
         LOG_INFO("[RG] player {} spawns beside player {} (starting place {})", index, beside, start);

@@ -3,9 +3,9 @@
 Addresses are for MCC 1.3528.0.0. "Read" means read in the shipping binary, "measured" means seen on the [test bench](TEST_BENCH.md) or in logs.
 Names of Halo 1 functions come from the symbols of the 2011 Xbox 360 Anniversary build.
 
-**State:** in Halo CE three machines play one mission together, without any setting: they start at the same moment, all three controllers work, all three simulate the same world, and they leave together.
+**State:** in Halo CE three or four machines play one mission together, also in a Workshop campaign (tested with Cursed Halo Again), without any setting: they start at the same moment, every controller works, all simulate the same world, and they leave together.
 Split-screen and online work together: two machines, one of them (either one) with two players on a shared screen, play with three, and both with two play with four. The missions keep players 3 and 4 with the group. Halo 2 is not working with 3 yet.
-Everything was tested on one PC with hidden copies, never over the internet.
+Everything was tested on one PC with hidden copies, with simulated lag and packet loss, but never over the real internet.
 
 ## How Halo CE co-op works (read)
 
@@ -26,6 +26,9 @@ It is lockstep: machines exchange only inputs ("ticks", 30 per second), and ever
   at `+240`, player count at `+752`. Own machine id at `+88`, host's at `+760` (0 on the host); these are the ids `network_send` takes. A second local player is not in these lists (measured).
   Every machine gets the same list, about 2 s before `0x67AB0` runs (measured).
 - The host's flow control: `0x55F60` sets the byte `0x2E3B468` once per frame, and with 0 the next `0x56770` lets no tick run.
+- The engine's own session (`0x2E3CE50`, transport at +48) exchanges numbered messages, repeated until confirmed. A client gets its number and leaves matchmaking (`0x65F70`, at most 20 s) with the
+  host's welcome. Queued messages go out in two ways: `0x1D15B0` serves the partner every frame, and `0x3F2740` calls `0x1D13F0` every 100 ms, which serves **one** machine: the first in the list
+  not served for 100 ms (`0x20DA80`).
 - Leaving: the byte `0x2E3B824` starts the normal exit. The pause menu sets it, and on the partner the script does (`0x67AA0`) when the event `h1a2_coop_i_wanna_quit` arrives.
 - `0xAC3484` creates the players: `0xACF984(a1, a2, local slot, a4)` once per player number. The local slot is a free one for the owned player (`0x1B7B4AC`) and -1 for the others. Any player given a free slot is local: the
   local player count (players globals `+0xB4`) goes up, and the number of views, the HUDs and the controllers follow it. It runs on the same thread as the network transport (`0x20E3B0`, measured).
@@ -57,8 +60,17 @@ It is lockstep: machines exchange only inputs ("ticks", 30 per second), and ever
 - **Start:** a third machine finishes matchmaking about 4 s after the host has started and misses the script event `Request_StartGame`. The mod fires it there (`0x5DAE0` gives the id, `0x189120` fires it).
   Each client reports when its mission has loaded. Until all have, the host takes the engine's client-ready byte back every frame, so the engine's own wait (at most 20 s) covers every machine. Only at the first start of a load:
   after a restart or checkpoint a slower machine catches up instead.
+- **Fourth machine:** because of that `0x1D13F0` only the first of two late machines was ever served; the other never got its welcome and ended the session for everybody after 20 s (5 of 5 starts). The mod repeats the call until
+  everybody waiting is served. All four are ready about 1 s after the host; the third machine no longer needs 4 s either.
+- **Joining on a bad line:** three engine faults kept a machine out in 1 of 12 starts with 6 % packet loss, all machines at once with 10 %. The mod repairs them with two or more machines, each side for itself:
+  - *Old packets.* MCC keeps packets nobody has read, so a mission first receives what was left of the one before, handshakes included. The engine numbers its connections (`0x2E3C13C`) from 1 again in every mission and ignores a
+    call with a lower number than the last one it saw. Now the numbers only grow. The mod also drops leftovers on its own channel, where an old "ready" made the host start too early.
+  - *Impatience.* The handshake (`0x23B570` receives, `0x23B2F0` sends) gives up after five packets in 2.5 s and is tried again 10 s later. A machine that is loading its map answers late, so the mod keeps a call going for 30 s.
+  - *Forgotten answers.* The request to join and its answer are repeated when their packet is lost. The connection (280 bytes each, list at transport `+16`, count `+24`) notes that packet's number at `+198`, but a keepalive, sent after
+    500 ms, overwrites it (in `0x20E3B0`), and once the keepalive arrives, the lost answer counts as delivered. The mod puts the number back.
 - **Falling behind:** a client that had caught up and is then 64 ticks behind pauses the host, as the engine does for client 1. The host gives up on one that makes no progress for 10 s.
 - **Leaving:** while the host leaves it repeats that to every client, and they set their own exit byte. The engine's event is sent once and sometimes missed one of two clients, which then stayed for about 15 s.
+  A client that hears nothing from the host for 20 s leaves too; the engine didn't always notice that the host was gone and left clients in a frozen mission.
 - **Drift check:** each tick carries the host's random seed. The first difference is logged as `[CT] DESYNC` with the tick.
 
 Simulated, 40 s late join: caught up in 1 to 5 s with up to 5 % packet loss and 40 to 300 ms round trip, then 7 to 33 kB/s per machine.
@@ -80,12 +92,21 @@ Applies to 3-4 players in split-screen, online and mixed. With two players every
 - **Seats** (`0xB062C4`, `0xB067AC`): extras get a seat in the anchor's pelican. A player's model has sitting animations for the two front seats only, looked up by seat name while sitting down, so for that call a back seat carries the front one's name.
 - **Getting out** (`0xB06EC8`): from a back seat a player steps out inside the pelican and is flown off. They stay seated until the front riders are out, then `Update` puts them beside a teammate.
 - **Freezing** (`0xB064B0`): extras are frozen with the anchor; unfreezing one player unfreezes all.
+- **Weapons:** what a script hands to the anchor (`player_add_equipment`, `0xB1DB54` -> `0xAD0174`), such as the pistols on the bridge of The Pillar of Autumn, the extras get too.
+- **Other vehicles:** when a script seats the anchor in something that is no pelican, the extras take any free seat that doesn't steer. As a cutscene ends (`0xAC706C`), an extra on foot and more than 30 units from the two players the mission knows is put beside the anchor.
+- **Tight places:** a player who spawns with both starting places taken gets a spot beside any teammate who has room; the lifeboat Halo opens in has none around the first.
 - **Spawning:** with both starting places taken, or the picked one more than 10 units from every teammate, a player gets their body beside a teammate (through the chooser hooks in `hotjoin.cpp`).
 
 Each action logs one `[RG]` line.
 
 **Limits:** scripts that test or hurt one certain player (some explosions and kill zones) still know two. If every other player on board dies during a dropship ride, the one in the back seat still steps out inside it. In The Silent Cartographer the two dropships land
 about 7 units apart, as the script wants. Losing a machine still ends the mission for everybody after about 14 s ("Connection interrupted"), as in plain two-player play; the handler is `0x55C40`.
+## Workshop campaigns: Cursed Halo Again (2962107814)
+Every machine needs the same version of the mod. Its maps are ordinary Halo CE maps, so all of the above applies. Read from its 17 maps, and measured:
+- Each map has about 110 more scripts than the stock one. The special moves switch themselves off in co-op, and the Twitch effects only run when an outside program sets a number in the game's memory; on one machine only, that would break the co-op.
+- No script takes anything from the PC it runs on into the simulation. `sound_impulse_time` uses durations stored in the map (all 1833 in one map compared), not the language or sound settings. The first mission's tutorial waits for a button on the local PC, but co-op skips it.
+- **Kart races** (c30, c31, c33-c36, between The Library and Two Betrayals): one kart with two seats. Players 3 and 4 stand at the start line; the race and the campaign go on without them. Kill zones there only know players 0 and 1.
+
 ## Halo 2 (read; one failed run)
 
 - `synchronous-update` carries 16 players and 17 machines, `synchronous-actions` 4 players per machine, so three machines should fit.
@@ -94,6 +115,8 @@ about 7 units apart, as the script wants. Losing a machine still ends the missio
   whether the third machine simply misses the start message, as in Halo CE.
 
 ## Dead ends
+
+- **Explanations for the missing fourth machine that were wrong:** the mod's hold at the start (shortened to 3 s: no change), and packets over MCC's 1196 bytes (biggest seen 805).
 
 - **Getting a third machine through Halo CE's own lobby admission** (30 test builds in September). Even a perfect 3-machine lobby has no way to carry the third machine's ticks, and forcing the host to wait for it
   stopped everyone from playing in all 10 logged runs.

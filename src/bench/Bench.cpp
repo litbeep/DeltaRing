@@ -7,6 +7,7 @@
 #include <audiopolicy.h>
 
 #include "bench/Bench.h"
+#include "bench/NetSim.h"
 
 #include <chrono>
 #include <condition_variable>
@@ -233,6 +234,7 @@ namespace AlphaRing::Bench {
         // internet, and avoids Windows Firewall prompts, which only appear for sockets reachable from outside.
 
         uint32_t g_benchIp = 0; // network byte order
+        NetSim::Line g_line;
 
         decltype(&bind) g_origBind = nullptr;
         decltype(&connect) g_origConnect = nullptr;
@@ -319,7 +321,13 @@ namespace AlphaRing::Bench {
         }
 
         static int WSAAPI SendToHook(SOCKET s, const char* buf, int n, int flags, const sockaddr* to, int len) {
-            return PrepareSend(s, to) ? g_origSendTo(s, buf, n, flags, to, len) : SOCKET_ERROR;
+            if (!PrepareSend(s, to)) return SOCKET_ERROR;
+            ++g_line.counters.sent;
+            if (g_line.On() && to && buf && n > 0 && len > 0 && len <= static_cast<int>(sizeof(sockaddr_storage)) && NetSim::Line::IsDatagram(s)) {
+                g_line.Queue(g_origSendTo, s, std::vector<char>(buf, buf + n), flags, to, len);
+                return n;
+            }
+            return g_origSendTo(s, buf, n, flags, to, len);
         }
 
         static int WSAAPI WSAConnectHook(SOCKET s, const sockaddr* to, int len, LPWSABUF in, LPWSABUF out, LPQOS sqos, LPQOS gqos) {
@@ -328,7 +336,19 @@ namespace AlphaRing::Bench {
 
         static int WSAAPI WSASendToHook(SOCKET s, LPWSABUF bufs, DWORD count, LPDWORD sent, DWORD flags, const sockaddr* to, int len,
                                         LPWSAOVERLAPPED ov, LPWSAOVERLAPPED_COMPLETION_ROUTINE done) {
-            return PrepareSend(s, to) ? g_origWSASendTo(s, bufs, count, sent, flags, to, len, ov, done) : SOCKET_ERROR;
+            if (!PrepareSend(s, to)) return SOCKET_ERROR;
+            ++g_line.counters.sent;
+            if (g_line.On() && to && bufs && len > 0 && len <= static_cast<int>(sizeof(sockaddr_storage)) && NetSim::Line::IsDatagram(s)) {
+                if (!ov && !done) {
+                    std::vector<char> data;
+                    for (DWORD i = 0; i < count; ++i) data.insert(data.end(), bufs[i].buf, bufs[i].buf + bufs[i].len);
+                    if (sent) *sent = static_cast<DWORD>(data.size());
+                    g_line.Queue(g_origSendTo, s, std::move(data), static_cast<int>(flags), to, len);
+                    return 0;
+                }
+                ++g_line.counters.untouched;
+            }
+            return g_origWSASendTo(s, bufs, count, sent, flags, to, len, ov, done);
         }
 
         // Runs before the game's first instruction, so no socket can slip past.
@@ -722,6 +742,30 @@ namespace AlphaRing::Bench {
             return "{\"ok\":true}";
         }
 
+        // net [delay=75] [jitter=20] [loss=2] : makes this copy's outgoing UDP traffic late (ms, one way) and lossy (percent). Without arguments: how it stands.
+        static std::string HandleNet(const std::vector<std::string>& args) {
+            if (args.size() > 1) {
+                NetSim::Settings want;
+                for (size_t i = 1; i < args.size(); ++i) {
+                    const size_t eq = args[i].find('=');
+                    const std::string key = args[i].substr(0, eq);
+                    const double value = eq == std::string::npos ? -1 : std::atof(args[i].c_str() + eq + 1);
+                    if (value < 0 || value > 2000) return "{\"ok\":false,\"error\":\"bad_argument\"}";
+                    if (key == "delay") want.delay = static_cast<int>(value);
+                    else if (key == "jitter") want.jitter = static_cast<int>(value);
+                    else if (key == "loss" && value <= 100) want.loss = value;
+                    else return "{\"ok\":false,\"error\":\"bad_argument\"}";
+                }
+                g_line.Set(want);
+            }
+            const auto now = g_line.Get();
+            char text[256];
+            std::snprintf(text, sizeof(text), "{\"ok\":true,\"delay\":%d,\"jitter\":%d,\"loss\":%.1f,\"sent\":%llu,\"delayed\":%llu,\"dropped\":%llu,\"untouched\":%llu}",
+                          now.delay, now.jitter, now.loss, (unsigned long long)g_line.counters.sent, (unsigned long long)g_line.counters.delayed,
+                          (unsigned long long)g_line.counters.dropped, (unsigned long long)g_line.counters.untouched);
+            return text;
+        }
+
         // hs <script> : runs one script line in the current Halo CE mission.
         static std::string HandleScript(const std::string& line) {
             CGameEngine* engine = g_ppGameEngine ? GameEngine() : nullptr;
@@ -764,6 +808,23 @@ namespace AlphaRing::Bench {
                 if (i) json += ',';
                 json += text;
             }
+            // The same in world space: `pos` of somebody in a vehicle is relative to it.
+            json += "],\"at\":[";
+            MCC::Online::Halo1Probe::Array players;
+            const bool have = MCC::Online::Halo1Probe::ReadArray(reader, base + 0x1C40480, 16, 3104, players);
+            for (unsigned i = 0; i < 4; ++i) {
+                uint16_t salt = 0;
+                int32_t unit = -1;
+                char text[96] = "null";
+                if (have && reader(players.entry(i), &salt, 2) && salt && reader(players.entry(i) + 100, &unit, 4) && unit != -1 &&
+                    AlphaRing::Found({OFFSET_HALO1_PF_OBJECT_GET_ORIGIN})) {
+                    float p[3] = {};
+                    reinterpret_cast<void(__fastcall*)(int, float*)>(base + OFFSET_HALO1_PF_OBJECT_GET_ORIGIN)(unit, p);
+                    std::snprintf(text, sizeof(text), "[%.2f,%.2f,%.2f]", p[0], p[1], p[2]);
+                }
+                if (i) json += ',';
+                json += text;
+            }
             json += ']';
             // Co-op link: this machine's engine client id (0 = host), the host's one tick partner, ticks sent or received.
             int32_t partner = -1, ticks = -1, next = -1, queue = -1;
@@ -797,6 +858,7 @@ namespace AlphaRing::Bench {
             if (args[0] == "h1") return HandleHalo1();
             if (args[0] == "engine") return HandleEngine(args);
             if (args[0] == "hs") return HandleScript(line);
+            if (args[0] == "net") return HandleNet(args);
             return "{\"ok\":false,\"error\":\"unknown_command\"}";
         }
 

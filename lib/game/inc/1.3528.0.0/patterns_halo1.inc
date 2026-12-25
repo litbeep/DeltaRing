@@ -89,6 +89,13 @@ const OffsetPatterns kHalo1Patterns[] = {
         At("48 83 EC 28 41 83 CB FF 41 3B CB 74 ?? 0F B7 D1 41 BA D8 00 00 00", 0x0)}},
     {&OFFSET_HALO1_PF_SCRIPT_SUSPEND, 0xb064b0, Code, {
         At("83 F9 FF 0F 84 ?? ?? ?? ?? 48 89 5C 24 08 48 89 7C 24 10 48 8B 1D", 0x0)}},
+    {&OFFSET_HALO1_PF_SCRIPT_ADD_EQUIPMENT, 0xb1db54, Code, {
+        At("40 53 48 83 EC 20 48 0F BF C1 8B DA 45 8A C8 48 8D 0D ?? ?? ?? ?? 48 8B 0C C1 0F B7 51 30 4C 8D 41 32 8B CB E8 ?? ?? ?? ?? 48 85 C0 74 ?? 44 8A 40 08", 0x0)}},
+    {&OFFSET_HALO1_PF_ADD_EQUIPMENT, 0xad0174, Code, {
+        At("48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 54 41 56 41 57 48 83 EC 20 41 83 CC FF 45 8A F8", 0x0),
+        Rel("E8 ?? ?? ?? ?? 33 C0 8B CF 89 83 D0 00 00 00 66 44 89 7B 54", 0x1, 0x5, 0x0)}},
+    {&OFFSET_HALO1_PF_CINEMATIC_STOP, 0xac706c, Code, {
+        At("48 83 EC 28 48 8B 05 ?? ?? ?? ?? B1 01 C6 40 08 00 E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 80 60 7E FD", 0x0)}},
     {&OFFSET_HALO1_PF_UNIT_PLACE_AT, 0xbb019c, Code, {
         At("48 8B C4 48 89 58 20 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 08 FB FF FF", 0x0),
         Rel("F3 41 0F 58 47 08 F3 0F 11 44 24 58 E8 ?? ?? ?? ?? 40 8A F0", 0xd, 0x11, 0x0)}},
@@ -340,6 +347,21 @@ const OffsetPatterns kHalo1Patterns[] = {
     {&OFFSET_HALO1_PF_TRANSPORT_PUMP, 0x20e3b0, Code, {
         At("48 8B C4 55 41 54 41 55 41 56 41 57 48 8D A8 28 F7 FF FF 48 81 EC B0 09 00 00 48 C7 45 F0 FE FF FF FF", 0x0),
         Rel("E8 ?? ?? ?? ?? 48 8B 35 ?? ?? ?? ?? 33 ED 8B FD 39 6E 20 7E ?? 48 89 5C 24 38", 0x1, 0x5, 0x0)}},
+    {&OFFSET_HALO1_PF_LINK_STEP, 0x23b2f0, Code, {
+        At("48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 41 56 48 83 EC 40 4C 8B F2", 0x0),
+        Rel("E8 ?? ?? ?? ?? 89 44 24 38 85 C0 7E ?? 49 8B 4F 28 48 8D 53 30", 0x1, 0x5, 0x0)}},
+    {&OFFSET_HALO1_PV_LINK_NUMBER, 0x2e3c13c, Data, {
+        Rel("F0 0F C1 05 ?? ?? ?? ?? FF C0 44 89 73 50 66 89 43 04 B8 FF FF 00 00", 0x4, 0x8, 0x0),
+        Rel("80 3D ?? ?? ?? ?? 00 BD 01 00 00 00 4C 89 74 24 50 74 ?? 48 8B 05", 0x2, 0x7, -0x4)}},
+    {&OFFSET_HALO1_PF_TRANSPORT_UPDATE, 0x1d13f0, Code, {
+        At("48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 56 41 57 48 83 EC 20 8B 91 20 01 00 00", 0x0),
+        Rel("49 8B 4E 30 E8 ?? ?? ?? ?? 3B C6 74 ?? 49 8B 4E 30 E8 ?? ?? ?? ?? 89 35 ?? ?? ?? ?? FF 15", 0x5, 0x9, 0x0)}},
+    {&OFFSET_HALO1_PF_TRANSPORT_FLUSH, 0x1d1b90, Code, {
+        At("48 8B C4 56 57 41 54 41 56 41 57 48 81 EC 50 05 00 00", 0x0),
+        Rel("E8 ?? ?? ?? ?? C7 05 ?? ?? ?? ?? FF FF FF FF 48 8B 4C 24 30 48 85 C9 74", 0x1, 0x5, 0x0)}},
+    {&OFFSET_HALO1_PV_TRANSPORT_TARGET, 0x1b7ac4c, Data, {
+        Rel("C7 05 ?? ?? ?? ?? FF FF FF FF 33 ED 41 8B C6 41 FF C6 83 F8 01", 0x2, 0xa, 0x0),
+        Rel("89 05 ?? ?? ?? ?? 44 38 5F 18 75 ?? 44 38 5F 1A 75 ?? 44 8B 4F 14", 0x2, 0x6, 0x0)}},
     {&OFFSET_HALO1_PF_MATCHMAKE, 0x65f70, Code, {
         At("48 8B C4 55 41 54 41 55 41 56 41 57 48 8D A8 C8 FC FF FF 48 81 EC 10 04 00 00 48 C7 45 18 FE FF FF FF", 0x0)}},
     {&OFFSET_HALO1_PF_SCRIPT_EVENT_ID, 0x5dae0, Code, {

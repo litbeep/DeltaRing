@@ -47,7 +47,12 @@ namespace Halo1::Entry::Online {
                  OFFSET_HALO1_PF_LOCAL_INPUT,
                  OFFSET_HALO1_PV_SABER_SPLIT,
                  OFFSET_HALO1_PV_SABER_SPLIT_STATE,
-                 OFFSET_HALO1_PF_SABER_SET_SPLIT);
+                 OFFSET_HALO1_PF_SABER_SET_SPLIT,
+                 OFFSET_HALO1_PF_LINK_STEP,
+                 OFFSET_HALO1_PV_LINK_NUMBER,
+                 OFFSET_HALO1_PF_TRANSPORT_UPDATE,
+                 OFFSET_HALO1_PF_TRANSPORT_FLUSH,
+                 OFFSET_HALO1_PV_TRANSPORT_TARGET);
 
     namespace Roster = MCC::Online::Roster;
     namespace TickLink = MCC::Online::TickLink;
@@ -59,6 +64,8 @@ namespace Halo1::Entry::Online {
         constexpr int kMaxFeedPerFrame = 30;
         constexpr uint64_t kStatusIntervalMs = 5000;
         constexpr uint64_t kSilenceWarnMs = 5000;
+        constexpr uint64_t kHostGoneMs = 20000; // the engine's own limit for a silent machine is about 14 s
+        constexpr uint64_t kCallMs = 30000;
         constexpr uint64_t kStartDelayMs = 1000;
         constexpr uint64_t kStartTimeoutMs = 20000; // the engine's own limit for client 1
         constexpr uint64_t kPauseLogMs = 250;
@@ -160,6 +167,7 @@ namespace Halo1::Entry::Online {
         uint64_t s_start_wait_since = 0;
         uint64_t s_pause_since = 0;
         bool s_left_with_host = false;
+        uint64_t s_session_since = 0; // client: when its mission was running
 
         template<class T>
         T pre_read(uintptr_t address, T fallback) {
@@ -344,6 +352,7 @@ namespace Halo1::Entry::Online {
             s_start_wait_since = 0;
             s_pause_since = 0;
             s_left_with_host = false;
+            s_session_since = 0;
             s_start_fired = false;
             s_matchmake_done_ms = 0;
         }
@@ -1006,9 +1015,125 @@ namespace Halo1::Entry::Online {
         }
     }
 
+    // Three repairs to how the engine's machines connect. Lost packets and slow machines, rare with two on a good line, kept
+    // somebody out of the mission in 1 of 12 starts with four machines and 6 % loss. All of it runs on the pump's thread.
+    namespace {
+        struct Call { // a connection's handshake, see entry_link_step
+            int* link;
+            int number;
+            uint64_t since;
+        };
+        Call s_calls[16];
+        int s_next_call = 0;
+        uint64_t s_opened_gen = ~0ull;
+        uintptr_t s_opened_base = 0;
+        int s_last_number = 0;
+
+        int& LinkNumber(uintptr_t base) { return *reinterpret_cast<int*>(base + OFFSET_HALO1_PV_LINK_NUMBER); }
+
+        // Once per load, before the first connection. MCC keeps packets nobody has read, so a mission first gets what was
+        // left of the one before.
+        void OpenNetwork(uintptr_t base) {
+            uint64_t gen = s_generation.load(std::memory_order_acquire);
+            if (gen == s_opened_gen && base == s_opened_base)
+                return;
+            s_opened_gen = gen;
+            s_opened_base = base;
+            for (Call& call : s_calls)
+                call = {};
+            // The engine numbers its connections from 1 in every mission and ignores a call with a lower number than the
+            // last one, so a call left over from before kept that machine out. Now the numbers only grow; the clock keeps
+            // them growing when MCC was restarted.
+            int clock = static_cast<int>(GetTickCount64() / 1000 & 0x3FFFFFFF);
+            LinkNumber(base) = (std::max)(clock, s_last_number);
+            // Old confirmations on the mod's channel said "ready" for machines that weren't.
+            auto* manager = GameManager();
+            if (!manager || !manager->table || !manager->table->network_recv)
+                return;
+            int dropped = 0;
+            char buf[TickLink::kMaxPacket];
+            __int64 from = 0;
+            while (dropped < 10000 &&
+                   manager->table->network_recv(manager, buf, static_cast<int>(sizeof(buf)), &from, kChannel) > 0)
+                ++dropped;
+            if (dropped)
+                LOG_INFO("[CR] dropped {} packets left over from the last mission", dropped);
+        }
+
+        // A connection's request to join and the answer to it travel in one packet, whose number is kept to repeat them if
+        // it gets lost. A keepalive, sent after 500 ms without other packets, overwrote that number: when it arrived, a lost
+        // answer counted as delivered. So the number is put back.
+        class KeepControlNumbers {
+        public:
+            explicit KeepControlNumbers(uintptr_t transport) : transport_(transport) {
+                for (int i = 0; i < Count(); ++i) {
+                    uint8_t* c = Connection(i);
+                    if (Open(c) && *reinterpret_cast<int*>(c + 252) != 0)
+                        saved_[i] = {true, c[198], *reinterpret_cast<int*>(c + 268)};
+                }
+            }
+            ~KeepControlNumbers() {
+                for (int i = 0; i < Count(); ++i) {
+                    uint8_t* c = Connection(i);
+                    const Saved& was = saved_[i];
+                    // Still unconfirmed, and no newer request or answer (+268 counts them) took its place.
+                    if (was.waiting && Open(c) && *reinterpret_cast<int*>(c + 252) != 0 &&
+                        *reinterpret_cast<int*>(c + 268) == was.sent && c[198] != was.number) {
+                        LOG_INFO("[CR] connection {}: request {} is still unconfirmed, kept it from being forgotten", i, was.sent);
+                        c[198] = was.number;
+                    }
+                }
+            }
+
+        private:
+            static constexpr int kMost = 16;
+            struct Saved {
+                bool waiting = false;
+                uint8_t number = 0;
+                int sent = 0;
+            };
+            int Count() const { return (std::min)(kMost, *reinterpret_cast<int*>(transport_ + 24)); }
+            uint8_t* Connection(int i) const { return *reinterpret_cast<uint8_t**>(transport_ + 16) + 280 * i; }
+            static bool Open(const uint8_t* c) { return (c[0] & 5) == 5; } // used and connected
+
+            uintptr_t transport_;
+            Saved saved_[kMost];
+        };
+    }
+
+    // A caller gives up when five handshake packets in a row, 2.5 s, get no answer, and tries again 10 s later. A machine
+    // that is loading answers late, and may then hold a connection the caller has already given up. So keep trying.
+    Halo1Entry(entry_link_step, OFFSET_HALO1_PF_LINK_STEP, int, link_step, int* link, void* packet) {
+        uintptr_t base = static_cast<uintptr_t>(entry_link_step.m_target - entry_link_step.m_offset);
+        int state = link[0]; // 1 calling, 2 called, 4 accepted: these three wait for the other side
+        if (link[5] > 1 && (state == 1 || state == 2 || state == 4) && Machines(base) >= 2) {
+            int number = static_cast<uint16_t>(link[1]);
+            uint64_t now = GetTickCount64();
+            Call* call = nullptr;
+            for (Call& c : s_calls)
+                if (c.link == link && c.number == number)
+                    call = &c;
+            if (!call) {
+                call = &s_calls[s_next_call++ % 16];
+                *call = {link, number, now};
+            }
+            if (now - call->since < kCallMs)
+                link[5] = 1; // packets sent without an answer
+        }
+        return ((link_step_t)entry_link_step.m_pOriginal)(link, packet);
+    }
+
     Halo1Entry(entry_transport_pump, OFFSET_HALO1_PF_TRANSPORT_PUMP, void, transport_pump, uintptr_t self) {
-        ((transport_pump_t)entry_transport_pump.m_pOriginal)(self);
         uintptr_t base = ModuleBase();
+        auto original = (transport_pump_t)entry_transport_pump.m_pOriginal;
+        if (Machines(base) >= 2) {
+            OpenNetwork(base);
+            KeepControlNumbers keep(self);
+            original(self);
+            s_last_number = LinkNumber(base);
+        } else {
+            original(self);
+        }
         if (Machines(base) < 2)
             return;
         DWORD tid = GetCurrentThreadId();
@@ -1018,6 +1143,24 @@ namespace Halo1::Entry::Online {
             LOG_INFO("[CR] pump thread={}", tid);
         std::lock_guard<std::mutex> service_lock(s_service_mutex);
         ServiceLocked(base);
+    }
+
+    // Ten times a second the engine sends its queued messages to a single machine: the first in its list that got none for
+    // 100 ms. Its partner gets them every frame another way, so with three machines the one left is always first. With four
+    // the last one never had a turn, was never told its client number, and gave up after 20 s. Here everybody waiting gets one.
+    Halo1Entry(entry_transport_update, OFFSET_HALO1_PF_TRANSPORT_UPDATE, int, transport_update, uintptr_t transport) {
+        auto original = (transport_update_t)entry_transport_update.m_pOriginal;
+        uintptr_t base = static_cast<uintptr_t>(entry_transport_update.m_target - entry_transport_update.m_offset);
+        int served = original(transport);
+        if (Machines(base) < 3)
+            return served;
+        // As the caller does after each; it does so itself for the last one.
+        for (int n = 1; n < Roster::kMaxMachines && served != -1; ++n) {
+            reinterpret_cast<void(__fastcall*)(uintptr_t)>(base + OFFSET_HALO1_PF_TRANSPORT_FLUSH)(transport);
+            *reinterpret_cast<int*>(base + OFFSET_HALO1_PV_TRANSPORT_TARGET) = -1;
+            served = original(transport);
+        }
+        return served;
     }
 
     Halo1Entry(entry_matchmake, OFFSET_HALO1_PF_MATCHMAKE, void, matchmake, uintptr_t a1, uintptr_t a2) {
@@ -1231,6 +1374,7 @@ namespace Halo1::Entry::Online {
                 uint64_t silence_ms = 0;
                 bool fire_start = false;
                 bool leave_now = false;
+                bool host_gone = false;
                 uint64_t first_recv_ms_snap = 0;
                 bool log_status = false;
                 bool st_started = false;
@@ -1280,6 +1424,15 @@ namespace Halo1::Entry::Online {
                         s_left_with_host = true;
                         leave_now = true;
                     }
+                    // Nor does the engine end a client's mission when it doesn't notice that the host is gone.
+                    // While this machine still loads, the host may have stopped sending.
+                    if (session_exists && s_session_since == 0)
+                        s_session_since = now;
+                    if (session_exists && quit_zero && s_client_link.started() && !s_left_with_host &&
+                        heard != 0 && now >= heard && now - heard >= kHostGoneMs && now - s_session_since >= kHostGoneMs) {
+                        s_left_with_host = true;
+                        host_gone = true;
+                    }
 
                     if (now >= s_last_status_ms && now - s_last_status_ms >= kStatusIntervalMs) {
                         s_last_status_ms = now;
@@ -1308,9 +1461,9 @@ namespace Halo1::Entry::Online {
                     LOG_INFO("[CT] fired Request_StartGame event={} ms_since_first_tick={}", ev, since_first);
                 }
 
-                if (leave_now) {
+                if (leave_now || host_gone) {
                     *reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_QUIT) = 1;
-                    LOG_INFO("[CT] host left the mission, leaving too");
+                    LOG_INFO("[CT] {}, leaving too", leave_now ? "host left the mission" : "nothing heard from the host any more");
                 }
 
                 if (log_status) {
