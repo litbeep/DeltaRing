@@ -59,7 +59,7 @@ namespace MCC::Spawn {
 
 // Shared by the Spawn window and the players' menus (implementation detail of mcc/spawn).
 namespace MCC::Spawn::Catalog {
-    // The game whose catalog applies right now, or -1 outside a mission / without a backend.
+    // The game whose catalog applies right now, or -1 outside a mission, without a backend, or in an online mission.
     int CurrentGame();
     // Ask the game thread for a new catalog of `game` (automatic when the map changes); before
     // reading it in a frame, so a new map's catalog replaces the last one's.

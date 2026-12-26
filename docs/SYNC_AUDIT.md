@@ -20,8 +20,12 @@ Missions 1, 2 and 3 with three machines: equal except for drawing, sound and per
    - *Fix:* `ApplySaveHeader` in `online.cpp` writes the agreed count into the header (`*(0x2B259D8)+292`) right after the count is raised, before the players are created and before any save.
      3 machines with 4 players, two of them late: 3 of 3 reloads go back to the save, worlds equal. 2 machines with 3 players had the gap too (old DLL: both restart the mission); fixed, 2 of 2.
      A skipped cutscene starts over with the old DLL and goes on with the new one. Plain two-player co-op doesn't use the new code.
-2. **The spawn menu works in online missions (`src/mcc/spawn`)** - bench. A client pressed D-pad down and then A: a Pelican appeared on that machine only, `DESYNC tick=3344`, and the worlds moved further apart from there. D-pad down is the default button and A is jump, so it can happen by accident.
-   Hot join and Anniversary for 3-4 players are switched off online, spawning is not. The same goes for "Execute HaloScript" in the overlay's Engine window (code). *To fix:* refuse them while `OnlineMission` is set; later perhaps send the request through the host's ticks.
+2. **FIXED after the audit (2026-12-25), see *Fix* below: the spawn menu worked in online missions (`src/mcc/spawn`)** - bench. A client pressed D-pad down and then A: a Pelican appeared on that machine only, `DESYNC tick=3344`, and the worlds moved further apart from there. D-pad down is the default button and A is jump, so it can happen by accident.
+   Hot join and Anniversary for 3-4 players were switched off online, spawning was not. The same went for "Execute HaloScript" in the overlay's Engine window (code).
+   - *Fix:* both are refused while `Splitscreen::OnlineMission` is true; the spawn command checks again on the game thread. The player menu keeps its MY HUD page, which only changes drawing.
+     Three machines: D-pad down, A, RB, A on every one of them, and the spawn command sent past the menu, spawn nothing, whole game state equal, also in the next mission; the host alone in the same process afterwards can spawn again.
+     The old DLL with two machines: a Pelican and a weapon on one machine only, seeds and 895 words of state differ. The two overlay windows need a mouse, which the bench doesn't have: checked by reading only.
+   - *Left:* Halo 2, Halo 3 and ODST have the same menu, and the mod doesn't know there whether a mission is online (code).
 3. **Nothing happens after a drift** - bench. The first difference is written to the log and that is all: nobody is told, and the game goes on in two worlds. Loading a checkpoint from before the drift should repair it; a checkpoint saved after it keeps it (code).
    Also, a client that receives ticks but no longer plays them (gap 1) stays frozen: the host gives up on it after 10 s, but the client never leaves or tries again.
 4. **A mission can't be resumed with 3 or more machines** - bench. "Resume" says "Too many players", like Quickstart, so leaving halfway through means starting that mission again. The missions are long. Two machines: not tested.
@@ -65,6 +69,7 @@ Reread this list in the next audit.
 - Joining late or rejoining after leaving, which isn't supported. A client dropping out while a checkpoint loads.
 - Skulls and other difficulties. The real skip button: the bench's controller didn't trigger it, so the host's skip marker was set by hand.
 - One word of the "start" block (offset 22456, global `0x2EA8740`) differs between host and client in plain two-player co-op, always by the same amount, with equal seeds, with and without the fix of gap 1. Not identified.
+- Vehicle field +708 differs now and then between untouched copies (6 of 59 snapshots, seeds equal) and is equal again later. On characters the same field is the mouth moving with the voice, so probably the same here; not checked.
 
 ## How to repeat this
 
@@ -77,6 +82,7 @@ From `scratch\bench`, copies started with `bench.ps1 up -Count 3 -Gentle -Mods 2
 | `uv run --no-project --with numpy python reload.py 3` | loads the checkpoint 3 times: does everybody play on, are the worlds equal |
 | `uv run --no-project --with numpy python ckpt.py 3` | saves on all copies at the same tick, loads that save 3 times: does everybody really go back to it, are the worlds equal (stricter than `reload.py`) |
 | `uv run --no-project --with numpy python skipmark.py` | skips a running opening cutscene by the host's skip marker; `restart` restarts the mission first |
+| `uv run --no-project --with numpy python spawnmenu.py who=1,0` | presses D-pad down, A, RB, A on these copies: nothing may spawn, worlds equal (gap 2); `solo` for one offline copy, where something must spawn |
 | `uv run --no-project --with numpy python chain.py 2` | ends missions on all copies at once and compares the next one (gap 5) |
 | `uv run --no-project --with numpy python skip.py` | skipping an opening cutscene |
 | `uv run --no-project python trace.py 5 "engine checkpoint"` | every client's tick queue during a reload |

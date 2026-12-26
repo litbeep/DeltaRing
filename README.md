@@ -133,6 +133,7 @@ Spawn vehicles, weapons, equipment and AI characters in front of any player. Cha
   - Spawned characters borrow an empty squad of the mission, so a mission script waiting on that squad can wait while they live. Kill them if a mission stops progressing.
   - Spawned allies fight but don't follow you.
   - The game keeps running while a menu is open.
+  - Off in online Halo CE missions (where the menu has only My HUD), because a spawn would exist on one PC only.
 
 ### Players Window and Hot Join (experimental)
 - **Players window:** Advanced Menu → **Players**. It shows a card per player with their controller (or keyboard and mouse for player 1). While it's open, every controller answers in it directly:

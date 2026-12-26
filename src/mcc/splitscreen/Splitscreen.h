@@ -85,6 +85,8 @@ namespace MCC::Splitscreen {
     // Whether the Halo CE mission starting or running is online (campaign, 2+ machines). Disables hot join and
     // Anniversary quad for that mission. Cleared when halo1.dll unloads.
     void SetOnlineMission(bool on);
+    // True when `game` is Halo CE and its starting or running mission is online.
+    bool OnlineMission(int game);
     // In a Halo CE or Halo 2 game, where the choice takes effect as a mission starts, it's changed at MCC's menus.
     bool HotJoinLocked();
     // In a Halo CE or Halo 2 game with hot join (its module there), MCC has all four local players from the mission's

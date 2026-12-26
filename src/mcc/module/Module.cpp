@@ -182,6 +182,9 @@ namespace MCC::Module {
         if (ImGui::InputTextMultiline("HaloScript", halo_script + 4, sizeof(halo_script) - 4))
             halo_script[1023] = '\0';
 
+        auto p_global = GameGlobal();
+        bool online = p_global && MCC::Splitscreen::OnlineMission(p_global->current_game);
+        ImGui::BeginDisabled(online);
         if (ImGui::Button("Execute HaloScript")) {
             halo_script[0] = 'H';
             halo_script[1] = 'S';
@@ -190,6 +193,9 @@ namespace MCC::Module {
             halo_script[1023] = '\0';
             p_engine->execute_command(halo_script);
         }
+        ImGui::EndDisabled();
+        if (online)
+            ImGui::TextDisabled("Off in online missions: a script would run on this PC only.");
 #pragma endregion
 
         ImGui::Separator();

@@ -130,9 +130,10 @@ namespace MCC::Spawn::Halo1 {
         return SpawnResult(true, chosen ? WithWeapon(name, TagName(weapon)) : name);
     }
 
-    // With the console hook's (module/entry/halo1/console.cpp), which runs the commands and goes in only with these.
+    // With the console hook's (module/entry/halo1/console.cpp), which runs the commands and goes in only with these,
+    // and GAME_START, whose hook tells online missions where spawning is refused.
     static const AlphaRing::Feature s_offsets("Halo CE spawning", {
-        OFFSET_HALO1_PF_HS_COMPILE, OFFSET_HALO1_PF_TAG_ITERATOR_NEXT, OFFSET_HALO1_PF_TAG_GET_NAME,
+        OFFSET_HALO1_PF_HS_COMPILE, OFFSET_HALO1_PF_GAME_START, OFFSET_HALO1_PF_TAG_ITERATOR_NEXT, OFFSET_HALO1_PF_TAG_GET_NAME,
         OFFSET_HALO1_PF_TAG_GET, OFFSET_HALO1_PV_PLAYERS, OFFSET_HALO1_PV_LOCAL_PLAYERS, OFFSET_HALO1_PF_OBJECT_TRY_AND_GET,
         OFFSET_HALO1_PF_OBJECT_GET_ORIGIN, OFFSET_HALO1_PF_OBJECT_PLACEMENT_DATA_NEW, OFFSET_HALO1_PF_OBJECT_NEW,
         OFFSET_HALO1_PF_ACTOR_CUSTOMIZE_UNIT, OFFSET_HALO1_PF_AI_ATTACH_FREE});

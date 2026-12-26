@@ -342,7 +342,6 @@ namespace MCC::Spawn {
         m.open = true;
         m.kept = 0;
         m.closed = false;
-        if (!spawning) m.category = kHudPage;
         m.refresh = true;
         // the press that opened the menu isn't a menu action, nor the start of a scroll or a weapon turn
         WORD buttons = Buttons(pad);
@@ -407,15 +406,17 @@ namespace MCC::Spawn {
                 m.handled = buttons;
 
                 if (pressed & XINPUT_GAMEPAD_B) { Close(m); continue; }
-                if (pressed & XINPUT_GAMEPAD_LEFT_SHOULDER) m.category = Cycle(m.category, -1, pages);
-                if (pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER) m.category = Cycle(m.category, 1, pages);
-                if (game < 0) m.category = kHudPage; // nothing to spawn in this game
-                else if (m.category >= pages) m.category = Vehicles; // no HUD page here
+                if (game >= 0) {
+                    if (pressed & XINPUT_GAMEPAD_LEFT_SHOULDER) m.category = Cycle(m.category, -1, pages);
+                    if (pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER) m.category = Cycle(m.category, 1, pages);
+                    if (m.category >= pages) m.category = Vehicles; // no HUD page here
+                }
+                const int category = game < 0 ? kHudPage : m.category; // keep the player's page for offline
                 int turn = pressed & XINPUT_GAMEPAD_DPAD_LEFT ? -1 : pressed & XINPUT_GAMEPAD_DPAD_RIGHT ? 1 : 0;
                 bool a = pressed & XINPUT_GAMEPAD_A;
                 refresh = m.refresh || (pressed & XINPUT_GAMEPAD_Y);
                 m.refresh = false;
-                if (m.category == kHudPage) {
+                if (category == kHudPage) {
                     hud_row = m.selected[kHudPage];
                     hud_reset = a && hud_row == HudReset;
                     hud_turn = turn;
@@ -426,19 +427,19 @@ namespace MCC::Spawn {
                 // up/down (D-pad or left stick) move once, then repeat while held
                 auto now = GetTickCount64();
                 int step = m.rows.Step(Vertical(m.pad), now);
-                if (int size = !step ? 0 : m.category == kHudPage ? hud_rows : Catalog::Size(game, (Category)m.category))
-                    m.selected[m.category] = Cycle(m.selected[m.category], step, size);
+                if (int size = !step ? 0 : category == kHudPage ? hud_rows : Catalog::Size(game, (Category)category))
+                    m.selected[category] = Cycle(m.selected[category], step, size);
 
                 // characters: left/right the side, LT/RT the weapon - "their usual weapon" (-1), then
                 // the Weapons list
-                if (m.category == Characters) {
+                if (category == Characters) {
                     m.team = Cycle(m.team, turn, kTeamCount);
                     int weapons = Catalog::Size(game, Weapons);
                     if (m.weapon >= weapons) m.weapon = -1;
                     int held = buttons & kLeftTrigger ? -1 : buttons & kRightTrigger ? 1 : 0;
                     if (int w = m.weapon_turns.Step(held, now)) m.weapon = Cycle(m.weapon + 1, w, weapons + 1) - 1;
                 }
-                snapshot = {m.category, m.selected[m.category], m.team, m.weapon, m.first_row};
+                snapshot = {category, m.selected[category], m.team, m.weapon, m.first_row};
             }
 
             // outside the lock: the HUD settings have a lock of their own

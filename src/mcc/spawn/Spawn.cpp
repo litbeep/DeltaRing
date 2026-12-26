@@ -10,6 +10,7 @@
 #include "mcc/CGameGlobal.h"
 #include "mcc/CGameManager.h"
 #include "mcc/module/Module.h"
+#include "mcc/splitscreen/Splitscreen.h"
 
 #include "imgui.h"
 
@@ -99,6 +100,10 @@ namespace MCC::Spawn {
         auto category = (Category)std::atoi(args[1].c_str());
         int player = std::atoi(args[3].c_str());
         if (category < 0 || category >= kCategoryCount || player < 0 || player >= kMaxPlayers) return;
+        if (Splitscreen::OnlineMission(game)) {
+            ReportStatus(player, "Not spawned: online mission");
+            return;
+        }
         if (std::strtoul(args[6].c_str(), nullptr, 10) != CGameManager::load_generation()) {
             ReportStatus(player, "Not spawned: the map changed");
             return;
@@ -124,6 +129,7 @@ namespace MCC::Spawn {
         auto p_global = GameGlobal();
         if (p_global == nullptr || !MCC::IsInGame()) return -1;
         int game = p_global->current_game;
+        if (Splitscreen::OnlineMission(game)) return -1;
         return BackendOf(game) ? game : -1;
     }
 
@@ -232,7 +238,11 @@ namespace MCC::Spawn {
         if (!MCC::IsInGame()) {
             ImGui::TextWrapped("Start a campaign mission, then open this menu to spawn vehicles, weapons and characters.");
         } else if (game < 0) {
-            ImGui::TextWrapped("Spawning isn't available in this game (supported: Halo CE, Halo 2, Halo 3, ODST).");
+            auto p_global = GameGlobal();
+            if (p_global && Splitscreen::OnlineMission(p_global->current_game))
+                ImGui::TextWrapped("Spawning is off in online missions: it would change the world on this PC only.");
+            else
+                ImGui::TextWrapped("Spawning isn't available in this game (supported: Halo CE, Halo 2, Halo 3, ODST).");
         } else {
             if (g_menuConfig.spawnMenuMask)
                 ImGui::TextDisabled("Tip: in game, each player can press %s for their own spawn menu.",

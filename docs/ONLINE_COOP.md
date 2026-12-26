@@ -74,6 +74,8 @@ It is lockstep: machines exchange only inputs ("ticks", 30 per second), and ever
 - **Leaving:** while the host leaves it repeats that to every client, and they set their own exit byte. The engine's event is sent once and sometimes missed one of two clients, which then stayed for about 15 s.
   A client that hears nothing from the host for 20 s leaves too; the engine didn't always notice that the host was gone and left clients in a frozen mission.
 - **Drift check:** each tick carries the host's random seed. The first difference is logged as `[CT] DESYNC` with the tick.
+- **Spawning and scripts:** the spawn menu, the Spawn window and the Engine window's "Execute HaloScript" are off in online Halo CE missions (`Splitscreen::OnlineMission`), because either would change the world on one PC only.
+  The player menu keeps its MY HUD page, which only changes drawing. The bench's `hs` command still works; run it on every copy at the same tick (`worldcmp.hsall`).
 
 Simulated, 40 s late join: caught up in 1 to 5 s with up to 5 % packet loss and 40 to 300 ms round trip, then 7 to 33 kB/s per machine.
 
