@@ -175,5 +175,6 @@ DefOffset(OFFSET_HALO1_PV_COOP_SENT, 0x2E3B45C) // byte: the function that sets 
 DefOffset(OFFSET_HALO1_PV_COOP_PARTNER_SKIP, 0x1BA3A38) // byte: host: client 1 pressed "skip cutscene" in its last message
 DefOffset(OFFSET_HALO1_PV_COOP_QUIT, 0x2E3B824) // byte: leave the mission (set by the pause menu and by the partner's quit event)
 DefOffset(OFFSET_HALO1_PV_COOP_QUIT_EVENT, 0x1B7AA5C) // byte: 1 = leaving through the above tells the other machines, which then leave too
+DefOffset(OFFSET_HALO1_PV_SAVE_HEADER, 0x2B259D8) // char**: header of the game state every save copies; int16 player count at +292, a save is only valid while it equals the live one (0xACDDC4)
 DefOffset(OFFSET_HALO1_PV_GAME_TIME, 0x2E9FD68) // game time globals*; int tick at +12
 DefOffset(OFFSET_HALO1_PV_RANDOM_SEED, 0x2EA74F8) // uint32_t: simulation random seed

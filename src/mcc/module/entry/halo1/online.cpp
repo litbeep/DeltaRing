@@ -44,6 +44,7 @@ namespace Halo1::Entry::Online {
                  OFFSET_HALO1_PV_COOP_SENT,
                  OFFSET_HALO1_PV_COOP_PARTNER_SKIP,
                  OFFSET_HALO1_PV_PLAYER_COUNT,
+                 OFFSET_HALO1_PV_SAVE_HEADER,
                  OFFSET_HALO1_PV_GAME_TIME,
                  OFFSET_HALO1_PV_RANDOM_SEED,
                  OFFSET_HALO1_PF_CREATE_PLAYER,
@@ -431,6 +432,27 @@ namespace Halo1::Entry::Online {
                 return;
             *count = static_cast<uint16_t>(target);
             LOG_INFO("[CR] force-count at {}: {} -> {}", where, was, target);
+        }
+
+        // The engine fills the header while the map loads, before the machines have agreed on the count, and refuses a
+        // save whose count isn't the live one.
+        void ApplySaveHeader(uintptr_t base) {
+            constexpr size_t kSaveHeaderPlayerCount = 292;
+            int target = Players(base);
+            if (!base || target < 3 || target > 4 || ClientId(base) < 0)
+                return;
+            auto* header = *reinterpret_cast<char**>(base + OFFSET_HALO1_PV_SAVE_HEADER);
+            if (!header)
+                return;
+            uint16_t live = *reinterpret_cast<uint16_t*>(base + OFFSET_HALO1_PV_PLAYER_COUNT);
+            if (live != static_cast<uint16_t>(target))
+                return;
+            auto* saved = reinterpret_cast<int16_t*>(header + kSaveHeaderPlayerCount);
+            int16_t was = *saved;
+            if (was == 0 || was == static_cast<int16_t>(live))
+                return;
+            *saved = static_cast<int16_t>(live);
+            LOG_INFO("[CR] save header: {} -> {} players", was, live);
         }
 
         void ApplyOwnedPlayer(uintptr_t base, const char* where) {
@@ -1048,6 +1070,7 @@ namespace Halo1::Entry::Online {
 
         if (Active()) {
             ApplyPlayerCount(base, "campaign-create");
+            ApplySaveHeader(base);
             ApplyOwnedPlayer(base, "campaign-create");
         }
         t_in_create_players = true;

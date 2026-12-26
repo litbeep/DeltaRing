@@ -45,6 +45,8 @@ It is lockstep: machines exchange only inputs ("ticks", 30 per second), and ever
 - **Player count:** each client reports how many play on it (the split-screen player count) to the host as soon as the launch options are there, on the same channel. When all have reported, the host proposes a table, and commits it
   when every client has confirmed it. Only the host commits, once per load. Takes about 0.3 s on the bench, 2 s before the players are created. Four players at most; more are left out in machine order.
   With a total of 2, outside the campaign and offline the game is left alone.
+- **Saves:** the engine writes the player count into the header of the game state while the map loads (`0xACD668`, `*(0x2B259D8)+292`), often before the machines have agreed, and refuses a save whose count isn't the live one
+  (`0xACDDC4`). The mod corrects the header when it raises the count at player creation. Without that, "last checkpoint", everybody dead or a skipped cutscene restarted the mission on some machines only.
 - **When the table is late:** the host waits up to 5 s at player creation, if anyone may have a second player or a client has spoken, and then commits one player per machine. A client that has heard the host waits up to 15 s and then
   leaves the mission, because playing with another count than the host would only drift apart. A client that never heard the host plays without its second player.
 - **Player numbers and owner:** a machine's first player has its engine client number, as in the stock game. Second players ("guests" in the code) get the numbers after those, in machine order, and are created with a local slot.
