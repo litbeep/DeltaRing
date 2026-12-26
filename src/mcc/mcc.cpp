@@ -5,6 +5,7 @@
 #include "CGameManager.h"
 #include "CGameGlobal.h"
 
+#include "mcc/MenuRenderLock.h"
 #include "mcc/module/Module.h"
 #include "mcc/network/Network.h"
 #include "mcc/online/Online.h"
@@ -83,6 +84,7 @@ namespace MCC {
 
         LOG_DEBUG("MCC: initialized Splitscreen");
 
+        MenuRenderLock::Initialize();
         Online::Initialize();
 
 		////Ask user if they want to enable network

@@ -816,7 +816,8 @@ namespace AlphaRing::Bench {
                 uint16_t salt = 0;
                 int32_t unit = -1;
                 char text[96] = "null";
-                if (have && reader(players.entry(i), &salt, 2) && salt && reader(players.entry(i) + 100, &unit, 4) && unit != -1 &&
+                float body[3]; // while a level loads a player can have a body that is gone, and asking the game for it crashes it
+                if (have && MCC::Online::Halo1Probe::PlayerPosition(base, reader, i, body) && reader(players.entry(i), &salt, 2) && salt && reader(players.entry(i) + 100, &unit, 4) && unit != -1 &&
                     AlphaRing::Found({OFFSET_HALO1_PF_OBJECT_GET_ORIGIN})) {
                     float p[3] = {};
                     reinterpret_cast<void(__fastcall*)(int, float*)>(base + OFFSET_HALO1_PF_OBJECT_GET_ORIGIN)(unit, p);

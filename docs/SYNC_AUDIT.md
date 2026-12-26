@@ -29,8 +29,20 @@ Missions 1, 2 and 3 with three machines: equal except for drawing, sound and per
 3. **Nothing happens after a drift** - bench. The first difference is written to the log and that is all: nobody is told, and the game goes on in two worlds. Loading a checkpoint from before the drift should repair it; a checkpoint saved after it keeps it (code).
    Also, a client that receives ticks but no longer plays them (gap 1) stays frozen: the host gives up on it after 10 s, but the client never leaves or tries again.
 4. **A mission can't be resumed with 3 or more machines** - bench. "Resume" says "Too many players", like Quickstart, so leaving halfway through means starting that mission again. The missions are long. Two machines: not tested.
-5. **Host crash while the next mission loads** - bench, cause unknown. 3 of 6 changes of mission, always on the host: 2 of 4 with three machines, 1 of 2 in plain two-player co-op, so it isn't about the number of machines. Twice in the NVIDIA driver (`nvwgf2umx.dll`), once at `MCC+0x47C13B`, within seconds of the change.
-   All six changes were made with `(game_won)` from the bench. Not tested: without the mod's DLL, or at a real end of a mission. In the first of these runs both clients also logged a `DESYNC` at the change; it did not come back.
+5. **FIXED after the audit (2026-12-26), see *Fix* below: going on to the next mission crashed, froze or ended the session** - bench. There were two causes: a patch of the mod, and a bug of the original game.
+   - *Cause 1, a patch inherited from AlphaRing* (`0x85428`, "temporarily fix freezing the game after a level is completed", 2024): it removes the game's test whether a level is loaded. Split screen on one PC needs that, or it freezes when a level ends (bench: still true).
+     Online the game then loads the next mission before the Anniversary engine has unloaded the last level. Three things came from it, all gone without the patch and with the whole mod off:
+     mission 4 to 5 crashed every time (the late unload closes the new map's file, and mission 5 loads another level section in its first second); a PC with Anniversary graphics froze for good (the loading and the drawing thread wait for each other), 5 of 5 on the stock maps;
+     and after every second mission everybody was back in the menu, which this audit first listed as a bug of the original game.
+   - *Cause 2, a bug of the original game, at random:* MCC draws its interface (Scaleform) through one deferred D3D11 context, which only one thread may use at a time. The UI thread draws into it (`0x65C220`), a render thread submits it (`0x890E08`), and
+     whatever thread loads a texture fills it through the same context, without a lock. Memory gets overwritten, so the crash lands anywhere, often in the NVIDIA driver. With every hook and patch of the mod off it still crashes at the first change of mission when each texture load is held
+     open 3 ms longer; at normal speed it is probably rare without the mod. This fits the first crashes seen (3 of 6 changes, always the host).
+   - *Fix 1:* the patch goes in for offline missions only (`src/mcc/module/entry/halo1/nextmission.cpp`, from the hook on the start of a mission).
+   - *Fix 2:* `src/mcc/MenuRenderLock.cpp`: one lock around the nine functions that use the context. Checked by watching every call on it: 10.4 million, none without the lock, longest wait 0.16 ms. A first version without the UI thread still crashed in 3 of about 16 changes.
+   - *Test:* six changes in a row in one session (mission 1 to 7) with equal seeds. Single changes, each followed by a switch of the level section: Cursed Halo with four busy processor cores 10 of 10, stock maps with one PC in Anniversary graphics 4 of 4, two PCs with three players 2 of 2,
+     three PCs 2 of 2. Restarting before and after a change, and leaving, work. Offline mission 4 to 5 with 1, 2 and 4 players works.
+     After a change 24 to 28 words of the "start" block differ between host and client. The same words differ with the whole mod off, and nothing else grew apart over 1500 ticks.
+   - *Left:* all changes were made with `(game_won)` from the bench, a few seconds into a mission, not at a real end. Four machines not tested.
 6. **Two scripts wait for a second living player** - code. The end of The Silent Cartographer needs a player in both front seats of the Pelican, and `main_wave` in Cursed Halo's last level (zuh) starts the next wave only while `player1` is alive. The mod lets the others play on after a dropout, and the player count stays,
    so whoever is left alone can't finish either one.
 7. **Only the first client's skip button counts** - code. The press travels in the engine's own input message (`0x56420`), which the mod sends from client 1 only. Machines 3 and 4, and second players, can't skip a cutscene; the host and client 1 can.
@@ -58,7 +70,6 @@ Reread this list in the next audit.
 
 ## Bugs of the original game
 
-- **After every second mission everybody is back in the menu.** Mission 1 to 2, or 2 to 3, goes on by itself; the change after that ends the session. Same in plain two-player co-op (bench). The clients then stand in a frozen picture for 20 s, because the host doesn't announce this kind of exit; that part is ours to improve.
 - `kill_box_1` in Two Betrayals hurts `player0` twice and `player1` never (code).
 
 ## Not covered
@@ -84,6 +95,8 @@ From `scratch\bench`, copies started with `bench.ps1 up -Count 3 -Gentle -Mods 2
 | `uv run --no-project --with numpy python skipmark.py` | skips a running opening cutscene by the host's skip marker; `restart` restarts the mission first |
 | `uv run --no-project --with numpy python spawnmenu.py who=1,0` | presses D-pad down, A, RB, A on these copies: nothing may spawn, worlds equal (gap 2); `solo` for one offline copy, where something must spawn |
 | `uv run --no-project --with numpy python chain.py 2` | ends missions on all copies at once and compares the next one (gap 5) |
+| `uv run --no-project --with numpy python stress5.py 0 first mod=1 missions=4,2,3 bsp=1` | one change from each of these missions, each followed by a switch to another level section; stops at the first crash (gap 5) |
+| `uv run --no-project --with numpy python restart5.py mod=1` | restart, change, restart and leave, with section switches in between (gap 5) |
 | `uv run --no-project --with numpy python skip.py` | skipping an opening cutscene |
 | `uv run --no-project python trace.py 5 "engine checkpoint"` | every client's tick queue during a reload |
 | `uv run --no-project python ..\hsinv.py` | all engine functions the scripts of Cursed Halo and the stock maps use |

@@ -28,6 +28,10 @@ namespace Halo1::Entry {
         void Start(bool on); // as a mission starts (graphics.cpp): whether it's a hot-join one (hotjoin.cpp)
     }
 
+    namespace NextMission {
+        void Start(__int64 module, bool online); // as a mission starts (graphics.cpp), before the game runs its first frame
+    }
+
     namespace Regroup { // missions with 3-4 players (regroup.cpp), from hot join's spawn hooks
         // A spot (point, facing) beside a teammate for a player who finds the starting places taken (start -1) or deserted.
         bool StartSpot(__int64 module, int player, int participants, short start, float spot[4]);

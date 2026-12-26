@@ -82,6 +82,10 @@ Simulated, 40 s late join: caught up in 1 to 5 s with up to 5 % packet loss and 
 MCC's `network_send` is the unreliable call (at most 1196 bytes), `network_send_direct` the reliable one (at most 15360). The last argument of all three calls is a channel number; the engine uses 1002 and 1009, MCC 103.
 Packets on a channel nobody reads pile up in memory, so the mod only sends to machines that spoke first.
 
+## Going on to the next mission (`src/mcc/module/entry/halo1/nextmission.cpp`, `src/mcc/MenuRenderLock.cpp`)
+Halo CE runs no game frames while no level is loaded (`0x85428`). Split screen on one PC freezes at the end of a level with that test, so AlphaRing removes it; online it has to stay, or the next mission is loaded before the last one is gone (crash, freeze, or back to the menu).
+The mod now removes it for offline missions only. Separately, MCC's menus and loading screens use one graphics context from several threads without a lock; now they share one. Evidence: gap 5 in `SYNC_AUDIT.md`.
+
 ## When a machine drops out (`online.cpp`, `src/mcc/module/entry/halo1/dropout.cpp`)
 In the stock game the mission ends for everybody. Now, for a client that crashes or loses its line:
 

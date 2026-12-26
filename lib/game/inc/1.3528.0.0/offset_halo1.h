@@ -8,7 +8,7 @@ DefOffset(OFFSET_HALO1_PF_HS_COMPILE, 0xB21470) // compile + run a console scrip
 
 DefOffset(OFFSET_HALO1_PF_4PLAYERS, 0x67492)
 DefOffset(OFFSET_HALO1_PF_PAUSE, 0x427978)
-DefOffset(OFFSET_HALO1_PF_IDK, 0x85428)
+DefOffset(OFFSET_HALO1_PF_IDK, 0x85428) // jz: no game frame while the level is unloaded; halo1/nextmission.cpp
 
 DefOffset(OFFSET_HALO1_PV_PLAYER_COUNT, 0x1B7B910)
 

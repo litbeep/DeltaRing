@@ -41,6 +41,30 @@ const OffsetPatterns kMccPatterns[] = {
         Rel("48 8B 05 ?? ?? ?? ?? 44 8B C9 83 CA FF 48 8B 88 C0 41 00 00", 0x3, 0x7, 0x0)}},
     {&OFFSET_MCC_REMOTE_PLAYER_LIMIT, 0x513844, Code, {
         At("83 F8 02 76 ?? 4C 8D 05 ?? ?? ?? ?? 48 8D 15 ?? ?? ?? ?? 41 B1 01 C7 44 24 28 6C 97 C7 53", 0x2)}},
+    {&OFFSET_MCC_PF_UI_DRAW, 0x65c220, Code, {
+        At("48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 48 48 C7 45 D8 FE FF FF FF 4C 8B EA", 0x0),
+        Rel("E8 ?? ?? ?? ?? 48 8B 0F 48 8B 01 FF 50 68 84 DB 74 ?? 83 65 20 00", 0x1, 0x5, 0x0)}},
+    {&OFFSET_MCC_PF_UI_SUBMIT, 0x890e08, Code, {
+        At("40 53 48 83 EC 20 48 8B D9 48 8B 89 98 00 00 00 48 8B 01 FF 50 70", 0x0)}},
+    {&OFFSET_MCC_PF_UI_SETUP, 0x890848, Code, {
+        At("40 53 48 83 EC 20 48 8B D9 FF 15 ?? ?? ?? ?? 48 8B 8B 98 00 00 00", 0x0),
+        Rel("E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 85 C0 74 ?? FF D0 48 8B 4C 24 70 48 33 CC", 0x1, 0x5, 0x0)}},
+    {&OFFSET_MCC_PF_UI_SPRITE, 0x8ee9e0, Code, {
+        At("48 8B C4 55 53 56 57 41 56 48 8D 68 B9 48 81 EC B0 00 00 00 48 C7 45 C7 FE FF FF FF", 0x0),
+        Rel("F3 0F 11 44 24 28 48 89 44 24 20 E8 ?? ?? ?? ?? 48 83 C4 48", 0xc, 0x10, 0x0)}},
+    {&OFFSET_MCC_PF_UI_TEXTURE_ADD, 0x660d88, Code, {
+        At("40 56 57 41 56 48 83 EC 40 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 70 48 89 6C 24 78 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 30 41 8B E8", 0x0),
+        Rel("48 8B CB E8 ?? ?? ?? ?? 4C 8D 5C 24 60 49 8B 5B 38 49 8B 6B 40", 0x4, 0x8, 0x0)}},
+    {&OFFSET_MCC_PF_UI_TEXTURE_ADD_DEPTH, 0x660f40, Code, {
+        At("40 57 48 83 EC 40 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 60 48 89 74 24 68 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 30 48 8B F2 48 8B F9", 0x0),
+        Rel("48 8B F8 48 8B D7 48 8B CB E8 ?? ?? ?? ?? 48 8B 5C 24 38 48 8B 74 24 40", 0xa, 0xe, 0x0)}},
+    {&OFFSET_MCC_PF_UI_TEXTURE_SERVICE, 0x660b50, Code, {
+        At("40 56 57 41 56 48 83 EC 40 48 C7 44 24 28 FE FF FF FF 48 89 5C 24 68 48 89 6C 24 70 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 38 4C 8B F1", 0x0)}},
+    {&OFFSET_MCC_PF_UI_TEXTURE_INIT, 0x6fde60, Code, {
+        At("48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 55 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 60 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 45 F8 F6 41 40 04", 0x0)}},
+    {&OFFSET_MCC_PF_UI_TEXTURE_UPLOAD, 0x661504, Code, {
+        At("48 8B C4 55 41 54 41 55 41 56 41 57 48 8D A8 E8 FE FF FF 48 81 EC F0 01 00 00 48 C7 45 F0 FE FF FF FF", 0x0),
+        Rel("E8 ?? ?? ?? ?? 84 C0 75 ?? 48 8B 03 B2 01 48 8B CB FF 50 58 83 7B 38 03", 0x1, 0x5, 0x0)}},
     {&OFFSET_MCC_WS_PF_MODULELOAD, 0x1dfd5c, Code, {}}, // Windows Store build: known build only
     {&OFFSET_MCC_WS_PF_MODULEUNLOAD, 0x1e00c0, Code, {}}, // Windows Store build: known build only
     {&OFFSET_MCC_WS_PF_DELTA_TIME, 0x585cbc, Code, {}}, // Windows Store build: known build only

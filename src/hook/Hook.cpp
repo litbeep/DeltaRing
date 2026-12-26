@@ -34,7 +34,12 @@ namespace AlphaRing::Hook {
     // yet. (Not the XUID lookup: without its hook a split-screen player changing team freezes the game.)
     static bool Optional(const AlphaRing::Offset& offset) {
         for (const AlphaRing::Offset* optional : {&OFFSET_MCC_PF_GET_PROFILE, &OFFSET_MCC_PV_WINDOWFOCUSED,
-                                                  &OFFSET_MCC_PV_CAMPAIGNS, &OFFSET_MCC_REMOTE_PLAYER_LIMIT})
+                                                  &OFFSET_MCC_PV_CAMPAIGNS, &OFFSET_MCC_REMOTE_PLAYER_LIMIT,
+                                                  &OFFSET_MCC_PF_UI_DRAW, &OFFSET_MCC_PF_UI_SUBMIT, &OFFSET_MCC_PF_UI_SETUP,
+                                                  &OFFSET_MCC_PF_UI_SPRITE, &OFFSET_MCC_PF_UI_TEXTURE_ADD,
+                                                  &OFFSET_MCC_PF_UI_TEXTURE_ADD_DEPTH,
+                                                  &OFFSET_MCC_PF_UI_TEXTURE_SERVICE, &OFFSET_MCC_PF_UI_TEXTURE_INIT,
+                                                  &OFFSET_MCC_PF_UI_TEXTURE_UPLOAD})
             if (&offset == optional) return true;
         return strncmp(offset.name, "OFFSET_MCC_WS_", 14) == 0; // the Windows Store build's
     }
