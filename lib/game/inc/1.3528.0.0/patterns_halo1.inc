@@ -459,4 +459,52 @@ const OffsetPatterns kHalo1Patterns[] = {
     {&OFFSET_HALO1_PV_RANDOM_SEED, 0x2ea74f8, Data, {
         Rel("69 05 ?? ?? ?? ?? 0D 66 19 00 44 8B C6 8B CF 05 5F F3 6E 3C", 0x2, 0xa, 0x0),
         Rel("89 05 ?? ?? ?? ?? F3 0F 10 86 44 02 00 00 8B 8B D4 01 00 00", 0x2, 0x6, 0x0)}},
+    {&OFFSET_HALO1_PF_STATE_TICK, 0x56330, Code, {
+        At("40 53 48 81 EC 90 00 00 00 48 8B 15 ?? ?? ?? ?? 8B D9 48 85 D2", 0x0),
+        Rel("66 83 3D ?? ?? 06 02 FF 74 ?? 8B CB E8 ?? ?? ?? ?? 84 C0 74 ?? E8 ?? ?? ?? ?? 8B C3", 0xd, 0x11, 0x0)}},
+    {&OFFSET_HALO1_PF_PENDING, 0xac2830, Code, {
+        At("48 89 5C 24 08 57 48 83 EC 20 48 8B 05 ?? ?? ?? ?? 33 FF 40 38 38", 0x0),
+        Rel("45 33 F6 8B E8 44 89 35 ?? ?? ?? ?? 44 89 35 ?? ?? ?? ?? E8 ?? ?? ?? ?? 85 C0 74 ?? E8", 0x14, 0x18, 0x0)}},
+    {&OFFSET_HALO1_PF_ANY_PENDING, 0xac61bc, Code, {
+        At("32 C9 BA 01 00 00 00 38 0D ?? ?? ?? ?? 0F B6 C1 0F 45 C2 38 0D", 0x0),
+        Rel("E8 ?? ?? ?? ?? 84 C0 75 ?? 40 38 2D ?? ?? ?? ?? 74 ?? 40 38 2D ?? ?? ?? ?? 75 ?? 40 84 F6 74", 0x1, 0x5, 0x0)}},
+    {&OFFSET_HALO1_PF_LOAD_STATE, 0xac4ee8, Code, {
+        At("40 53 48 83 EC 20 E8 ?? ?? ?? ?? E8 ?? ?? ?? ?? C7 05 ?? ?? ?? ?? 1E 00 00 00 E8 ?? ?? ?? ?? 48 8B 1D", 0x0),
+        Rel("B9 07 00 00 00 E8 ?? ?? ?? ?? 84 C0 74 ?? E8 ?? ?? ?? ?? EB ?? 40 38 3D ?? ?? ?? ?? 74 ?? E8", 0xf, 0x13, 0x0)}},
+    {&OFFSET_HALO1_PF_STATE_VALID, 0xacddc4, Code, {
+        At("48 89 5C 24 08 57 48 83 EC 20 48 8B F9 48 8D 15", 0x0),
+        Rel("E8 ?? ?? ?? ?? 0F B6 C8 84 C0 0F 95 C0 88 47 20 84 C9 0F 84", 0x1, 0x5, 0x0)}},
+    {&OFFSET_HALO1_PF_CONTROL_UNIT, 0xa9ac24, Code, {
+        At("48 83 EC 28 44 8B C2 83 F9 FF 74 ?? 48 63 C1 48 6B C8 38", 0x0),
+        Rel("E8 ?? ?? ?? ?? 83 8C BD C8 00 00 00 FF 48 8B 5C 24 30 48 8B 6C 24 38", 0x1, 0x5, 0x0)}},
+    {&OFFSET_HALO1_PV_PLAYER_CONTROL, 0x2d8fe70, Data, {
+        Rel("4C 8B 35 ?? ?? ?? ?? 44 8B E1 48 63 DA 45 8B EF 89 4C 24 3C", 0x3, 0x7, 0x0),
+        Rel("48 6B C8 38 48 8B 05 ?? ?? ?? ?? 48 05 7C 01 00 00 48 03 C1", 0x7, 0xb, 0x0)}},
+    {&OFFSET_HALO1_PV_TAGS, 0x1c34fb0, Data, {
+        Rel("4C 8B 74 24 40 48 8B 05 ?? ?? ?? ?? 49 63 4C 04 14 49 8B DF", 0x8, 0xc, 0x0),
+        Rel("48 8B 0D ?? ?? ?? ?? 48 0F BF 13 48 C1 E2 05 48 63 44 0A 14", 0x3, 0x7, 0x0)}},
+    {&OFFSET_HALO1_PV_SEARCH_COUNT, 0x1c4216c, Data, {
+        Rel("89 05 ?? ?? ?? ?? 66 89 43 04 89 83 8C 00 00 00 48 83 C4 20", 0x2, 0x6, 0x0),
+        Rel("41 83 F8 FF 48 0F 44 D0 8B 05 ?? ?? ?? ?? 39 02 0F 95 C0 C3", 0xa, 0xe, 0x0)}},
+    {&OFFSET_HALO1_PV_REQUESTS, 0x2b23700, Data, {
+        Rel("40 88 3D ?? ?? ?? ?? 40 88 3D ?? ?? ?? ?? 48 8B 5C 24 30 48 83 C4 20 5F", 0xa, 0xe, 0x0),
+        Rel("74 ?? B9 09 00 00 00 E8 ?? ?? ?? ?? 84 C0 74 ?? E8 ?? ?? ?? ?? 40 38 3D ?? ?? ?? ?? 0F 84", 0x18, 0x1c, 0x0)}},
+    {&OFFSET_HALO1_PV_GAME_WON, 0x2e9fdfc, Data, {
+        Rel("C6 05 ?? ?? ?? ?? 01 48 81 C4 80 00 00 00 41 5E 5F 5E 5B 5D", 0x2, 0x7, 0x0),
+        Rel("40 38 38 75 ?? E8 ?? ?? ?? ?? 40 38 3D ?? ?? ?? ?? 74 ?? E8 ?? ?? ?? ?? B8 01 00 00 00 40 88 3D", 0xd, 0x11, 0x0)}},
+    {&OFFSET_HALO1_PV_SAVE_HOLDER, 0x2e3b990, Data, {
+        Rel("48 8B 1D ?? ?? ?? ?? 44 88 63 20 8B 43 1C 3D 14 20 5C 00 7D", 0x3, 0x7, 0x0),
+        Rel("48 8B 05 ?? ?? ?? ?? 48 8B 88 F8 00 00 00 48 8B C2 48 89 0A", 0x3, 0x7, 0x0)}},
+    {&OFFSET_HALO1_PV_SAVE_THERE, 0x2b259d1, Data, {
+        Rel("C6 05 ?? ?? ?? ?? 01 48 8B 5C 24 30 48 8B 6C 24 38 48 8B 74 24 40", 0x2, 0x7, 0x0),
+        Rel("48 8B 0F 83 29 01 75 ?? E8 ?? ?? ?? ?? 48 89 1F FF 03 C6 05 ?? ?? ?? ?? 01", 0x14, 0x19, 0x0)}},
+    {&OFFSET_HALO1_PV_GAME_GLOBALS, 0x2d91330, Data, {
+        Rel("48 8B 05 ?? ?? ?? ?? 0F B6 88 58 01 00 00 41 B8 01 00 00 00", 0x3, 0x7, 0x0),
+        Rel("48 8B 0D ?? ?? ?? ?? FF CB 48 8B E8 44 0F B6 B9 58 01 00 00", 0x3, 0x7, 0x0)}},
+    {&OFFSET_HALO1_PV_COOP_CONSUMED, 0x2e3b480, Data, {
+        Rel("FF 05 ?? ?? ?? ?? 41 8D 41 FF 48 63 D0 4C 6B C2 6C 49 8D 52 6C", 0x2, 0x6, 0x0),
+        Rel("FF 05 ?? ?? ?? ?? 0F 29 B4 24 90 00 00 00 0F 10 08 0F 10 60 30", 0x2, 0x6, 0x0)}},
+    {&OFFSET_HALO1_PV_COOP_STATE, 0x2e3b460, Data, {
+        Rel("8B 1D ?? ?? ?? ?? 85 DB 74 ?? 33 D2 44 8D 42 60 48 8D 4C 24 40", 0x2, 0x6, 0x0),
+        Rel("80 79 32 00 74 ?? C7 05 ?? ?? ?? ?? 0D 00 00 00 48 83 C4 28 C3", 0x8, 0x10, 0x0)}},
 };

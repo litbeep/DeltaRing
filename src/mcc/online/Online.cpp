@@ -5,10 +5,15 @@
 #include "mcc/mcc.h"
 #include "mcc/module/patch/CPatch.h"
 #include "offset_mcc.h"
+#include "render/imgui/ImGui.h"
+
+#include <imgui.h>
 
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
+#include <string>
 
 namespace MCC::Online {
     namespace {
@@ -24,6 +29,9 @@ namespace MCC::Online {
         void** s_campaigns = nullptr;
         uint8_t* s_group_limit = nullptr;
         std::atomic<int> s_halo1_override{0};
+        std::mutex s_notice_mutex;
+        std::string s_notice_text;
+        uint64_t s_notice_until = 0;
 
         uint32_t read_u32(void* base, size_t offset) {
             return *reinterpret_cast<uint32_t*>(reinterpret_cast<char*>(base) + offset);
@@ -94,5 +102,63 @@ namespace MCC::Online {
         s_halo1_override.store(n, std::memory_order_relaxed);
         LOG_INFO("[Online] Halo 1 override -> {}", n);
         return true;
+    }
+
+    void Notice(const char* text, int ms) {
+        std::lock_guard<std::mutex> lock(s_notice_mutex);
+        if (!text || !text[0] || ms <= 0) {
+            s_notice_text.clear();
+            s_notice_until = 0;
+            return;
+        }
+        s_notice_text = text;
+        s_notice_until = GetTickCount64() + static_cast<uint64_t>(ms);
+    }
+
+    bool NoticeShown() {
+        std::lock_guard<std::mutex> lock(s_notice_mutex);
+        return !s_notice_text.empty() && GetTickCount64() < s_notice_until;
+    }
+
+    void DrawNotice() {
+        std::string text;
+        {
+            std::lock_guard<std::mutex> lock(s_notice_mutex);
+            if (s_notice_text.empty() || GetTickCount64() >= s_notice_until)
+                return;
+            text = s_notice_text;
+        }
+        ImFont* font = AlphaRing::Render::ImGui::MenuFont();
+        if (!font)
+            font = ::ImGui::GetFont();
+        if (!font)
+            return;
+
+        ImVec2 display = ::ImGui::GetIO().DisplaySize;
+        if (display.x <= 0.0f || display.y <= 0.0f)
+            return;
+
+        // Keep text readable at both 1080p and 4K.
+        float scale = display.y / 1080.0f;
+        if (scale < 0.75f)
+            scale = 0.75f;
+        float font_size = font->FontSize * scale;
+        if (font_size < 18.0f)
+            font_size = 18.0f;
+
+        ImVec2 text_size = font->CalcTextSizeA(font_size, display.x * 0.85f, 0.0f, text.c_str());
+        float pad_x = 18.0f * scale;
+        float pad_y = 10.0f * scale;
+        float x = (display.x - text_size.x) * 0.5f;
+        float y = display.y * 0.06f;
+
+        ImDrawList* dl = ::ImGui::GetForegroundDrawList();
+        if (!dl)
+            return;
+        ImVec2 p0{x - pad_x, y - pad_y};
+        ImVec2 p1{x + text_size.x + pad_x, y + text_size.y + pad_y};
+        dl->AddRectFilled(p0, p1, IM_COL32(12, 16, 22, 215), 8.0f * scale);
+        dl->AddRect(p0, p1, IM_COL32(255, 255, 255, 60), 8.0f * scale, 0, 1.5f * scale);
+        dl->AddText(font, font_size, ImVec2{x, y}, IM_COL32(245, 248, 252, 255), text.c_str());
     }
 }

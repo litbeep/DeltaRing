@@ -4,6 +4,10 @@
 
 #include "mcc/module/entry/entry.h"
 
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+
 extern EntrySet g_pHalo1EntrySet;
 inline EntrySet* Halo1EntrySet() {return &g_pHalo1EntrySet;};
 
@@ -45,6 +49,26 @@ namespace Halo1::Entry {
         bool Holds(int player);
     }
 
+    namespace Repair { // replaces a drifted client's world with the host's (repair.cpp)
+        using PushFn = std::function<void(uint64_t to, const void* data, int size)>;
+        struct State {
+            bool holding = false;
+            int repairs = 0;
+            int failed = 0;
+        };
+        void Reset();
+        void Drifted();
+        bool ClientFrame(uintptr_t base, int client, uint32_t nonce, bool ready);
+        int SkipUntil();
+        void HostFrame(uintptr_t base, uint32_t nonce, int end);
+        bool IsPacket(const void* data, size_t size);
+        void HostPacket(uint64_t from, int client, uint32_t nonce, const void* data, size_t size, uint64_t now);
+        void ClientPacket(const void* data, size_t size, uint64_t now);
+        void ServiceHost(uint64_t now, const PushFn& push);
+        void ServiceClient(uint64_t now, uint64_t host_id, const PushFn& push);
+        State GetState();
+    }
+
     namespace Online {
         struct Status {
             int client = -1;
@@ -56,10 +80,15 @@ namespace Halo1::Entry {
             int ready = 0;
             int machines = 0;
             int locals = 0;
+            int repairs = 0;
             bool active = false;
             bool started = false;
+            bool holding = false;
         };
         Status GetStatus();
         uint32_t Gone();
+        bool IsClient();
+        void Append(const void* record);
+        void Resume(int tick, uint32_t gone);
     }
 }

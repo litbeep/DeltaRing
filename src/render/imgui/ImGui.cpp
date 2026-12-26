@@ -149,8 +149,8 @@ namespace AlphaRing::Render::ImGui {
             AlphaRing::MenuSettings::SaveAll();
         s_advancedWasShown = advancedShown;
         bool overlay = AlphaRing::Global::Global()->show_imgui;
-        // the players' spawn menus (mcc/spawn) are also drawn with neither shown
-        if (!overlay && !xboxOpen && !MCC::Spawn::AnyPlayerMenuOpen())
+        // the players' spawn menus (mcc/spawn) and online notices are also drawn with neither shown
+        if (!overlay && !xboxOpen && !MCC::Spawn::AnyPlayerMenuOpen() && !MCC::Online::NoticeShown())
             return;
 
         ImGui_ImplDX11_NewFrame();
@@ -188,6 +188,7 @@ namespace AlphaRing::Render::ImGui {
         }
 
         MCC::Spawn::RenderPlayerMenus();
+        MCC::Online::DrawNotice();
 
         ::ImGui::Render();
         Graphics()->SetRenderTargetView();

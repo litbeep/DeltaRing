@@ -73,7 +73,7 @@ It is lockstep: machines exchange only inputs ("ticks", 30 per second), and ever
 - **Falling behind:** a client that had caught up and is then 64 ticks behind pauses the host, as the engine does for client 1. The host gives up on one that makes no progress for 10 s, or is silent for 5 s.
 - **Leaving:** while the host leaves it repeats that to every client, and they set their own exit byte. The engine's event is sent once and sometimes missed one of two clients, which then stayed for about 15 s.
   A client that hears nothing from the host for 20 s leaves too; the engine didn't always notice that the host was gone and left clients in a frozen mission.
-- **Drift check:** each tick carries the host's random seed. The first difference is logged as `[CT] DESYNC` with the tick.
+- **Drift check:** each tick carries the host's random seed. The first difference is logged as `[CT] DESYNC` with the tick, and the client is repaired, see "Repairing a drift".
 - **Spawning and scripts:** the spawn menu, the Spawn window and the Engine window's "Execute HaloScript" are off in online Halo CE missions (`Splitscreen::OnlineMission`), because either would change the world on one PC only.
   The player menu keeps its MY HUD page, which only changes drawing. The bench's `hs` command still works; run it on every copy at the same tick (`worldcmp.hsall`).
 
@@ -81,6 +81,21 @@ Simulated, 40 s late join: caught up in 1 to 5 s with up to 5 % packet loss and 
 
 MCC's `network_send` is the unreliable call (at most 1196 bytes), `network_send_direct` the reliable one (at most 15360). The last argument of all three calls is a channel number; the engine uses 1002 and 1009, MCC 103.
 Packets on a channel nobody reads pile up in memory, so the mod only sends to machines that spoke first.
+
+## Repairing a drift (`src/mcc/module/entry/halo1/repair.cpp`, `src/mcc/online/WorldLink.h`)
+A client whose random seed differs from the host's never gets back by itself; loading a checkpoint doesn't help either, because the seed isn't in it. So it takes over the host's world:
+
+1. It stops simulating, keeps the ticks that arrive, and asks the host (notice on screen: "Out of sync with the host. Repairing...").
+2. The host copies its state (6 MB), the last checkpoint and the values below at the start of a frame, packs them with Windows' own compressor and sends them in small pieces on channel 1102, 400 KB/s for all clients together. It doesn't stop.
+3. The client puts its own part back in, loads the world as if it were a checkpoint, throws away the ticks before it and plays the rest quickly ("Back in sync.").
+
+- **The machine's own part of the state:** machine id (save header +312, game globals +24), who its players are (player record +27 and +132 to 207, first 232 bytes of the local player globals), aim, chosen weapon and grenade (596 bytes at `*(0x2D8FE70)`).
+- **Outside the state, but the simulation uses it:** the random seed; the requests for save, load and restart (`0x2B23700`); the end tick of sounds started by scripts, kept in the sound tags (+144, handle +148); the number of the last object search (`0x1C4216C`), which objects remember.
+- **State ticks** (1 level section, 5 save, 7 load, 9 restart, 10 menu level) only go away when the client's own world asks for the same. After a drift it may not: the client gets repaired, and while it can't be, saves are dropped and the others followed. Otherwise everybody would freeze.
+- **Missions:** halo1.dll stays loaded from one to the next, and nothing in the stream says that one ended. A new one is noticed by the map name in the save header. If the host is already in a mission the client has never been in, the client ends its own and is repaired in the next one.
+- **Giving up:** after 8 s without the host's world the client plays on out of step and tries again after 10 s, then 20 s, up to a minute ("Out of sync with the host. Restart the mission to fix it."). Three repairs in a row are quick (3 s apart), then the same growing wait.
+- **Log:** `[DR]` lines on both sides; `[DR] applied T=...` is a finished repair.
+- **Not covered:** plain two-player co-op (engine's own channel, no check there); differences that never reach the random numbers.
 
 ## Going on to the next mission (`src/mcc/module/entry/halo1/nextmission.cpp`, `src/mcc/MenuRenderLock.cpp`)
 Halo CE runs no game frames while no level is loaded (`0x85428`). Split screen on one PC freezes at the end of a level with that test, so AlphaRing removes it; online it has to stay, or the next mission is loaded before the last one is gone (crash, freeze, or back to the menu).

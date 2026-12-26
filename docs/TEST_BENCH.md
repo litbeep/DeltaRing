@@ -53,6 +53,9 @@ uv run --no-project python h1coop.py again mission=2                            
 `startloss.py 1` kills client 1 while the start waits for everybody. `kart.py first missions=8,9,10,11,12,13` plays Cursed Halo's races and prints who sits, how far they got and whether the worlds are equal. MCC's menu sometimes
 swallows a button after an exit; "nobody was seated" at tick -1 only means the mission wasn't started.
 
+**Drifts and repairs:** `repair.py` makes copies drift (`cases=seed,erase,hostsave,clientsave,both,reload,restart`) and compares the whole worlds afterwards; `passes.py` finds the first field in which a repaired copy differs again; `edge.py`, `nextrepair.py` and `aim.py` test
+rare moments. A copy that was just repaired several times waits longer before the next repair, so leave a minute between long runs. `h1` shows `repairs` and `holding` under `link`.
+
 **Missions with 3-4 players on one screen:** `regroup.py` plays mission openings on copies that are not connected (`bench.ps1 up -Count 3 -NoJoin`), one mission per copy side by side, and prints how far each player is from the nearest other one.
 ```
 uv run --no-project python regroup.py missions=3,5,6 players=4 seconds=70

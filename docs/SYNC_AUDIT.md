@@ -26,8 +26,15 @@ Missions 1, 2 and 3 with three machines: equal except for drawing, sound and per
      Three machines: D-pad down, A, RB, A on every one of them, and the spawn command sent past the menu, spawn nothing, whole game state equal, also in the next mission; the host alone in the same process afterwards can spawn again.
      The old DLL with two machines: a Pelican and a weapon on one machine only, seeds and 895 words of state differ. The two overlay windows need a mouse, which the bench doesn't have: checked by reading only.
    - *Left:* Halo 2, Halo 3 and ODST have the same menu, and the mod doesn't know there whether a mission is online (code).
-3. **Nothing happens after a drift** - bench. The first difference is written to the log and that is all: nobody is told, and the game goes on in two worlds. Loading a checkpoint from before the drift should repair it; a checkpoint saved after it keeps it (code).
-   Also, a client that receives ticks but no longer plays them (gap 1) stays frozen: the host gives up on it after 10 s, but the client never leaves or tries again.
+3. **FIXED after the audit (2026-12-26), see *Fix* below: nothing happened after a drift** - bench. The first difference was written to the log and that was all: nobody was told, and the game went on in two worlds.
+   - *It was worse than this audit first said.* Loading a checkpoint does **not** repair a drift: the random seed isn't part of a save, so the worlds part again at once. And a save after a drift could freeze everybody for good:
+     each save, load and restart takes a place in the host's tick stream, and a client only gets past it when its own world asks for the same thing. If only the host saved, all three copies stood still; if only the client saved, it lost a tick and later loaded another world.
+   - *Fix:* the client that differs stops, says so on screen, fetches the host's world and checkpoint (100 to 800 KB) and goes on from there; the others play on. How it works: "Repairing a drift" in `ONLINE_COOP.md`.
+   - *Test (3 copies, Cursed Halo missions 1 and 7):* only the seed changed, all enemies gone on one copy, only the host or only the client saved, two clients at once, checkpoint, restart or next mission during the repair: back in the same world, whole game state equal, after a standstill of 0.3 to 1.6 s
+     for that client (1.4 to 5 s with 160 ms round trip and 5 % loss). Everybody keeps their own body, weapon and aim, also with two players on one PC. Line dead for 4.5 s in the middle: repaired. Host's line dead for 10 s: gives up after 8 s, repaired 10 s later. Client killed during the repair: the others wait 3 s and play on.
+     Healthy play is left alone: 10,800 ticks, no false alarm.
+   - *Values the game keeps outside the saved state,* found because a repaired copy drifted again: the random seed, and the tick at which a script's sound ends, which is written into the sound's own map data (`0xB32F00`). Without the second one, 3 of 3 repairs after a long drift in the opening battle failed again within 4 s; with it 0 of 9.
+   - *Left:* plain two-player co-op uses the engine's own channel and has neither check nor repair. A difference that never touches the random numbers isn't noticed. After three repairs in a row the client waits longer each time, up to a minute. Not tested: four machines, the real internet.
 4. **A mission can't be resumed with 3 or more machines** - bench. "Resume" says "Too many players", like Quickstart, so leaving halfway through means starting that mission again. The missions are long. Two machines: not tested.
 5. **FIXED after the audit (2026-12-26), see *Fix* below: going on to the next mission crashed, froze or ended the session** - bench. There were two causes: a patch of the mod, and a bug of the original game.
    - *Cause 1, a patch inherited from AlphaRing* (`0x85428`, "temporarily fix freezing the game after a level is completed", 2024): it removes the game's test whether a level is loaded. Split screen on one PC needs that, or it freezes when a level ends (bench: still true).
@@ -97,6 +104,11 @@ From `scratch\bench`, copies started with `bench.ps1 up -Count 3 -Gentle -Mods 2
 | `uv run --no-project --with numpy python chain.py 2` | ends missions on all copies at once and compares the next one (gap 5) |
 | `uv run --no-project --with numpy python stress5.py 0 first mod=1 missions=4,2,3 bsp=1` | one change from each of these missions, each followed by a switch to another level section; stops at the first crash (gap 5) |
 | `uv run --no-project --with numpy python restart5.py mod=1` | restart, change, restart and leave, with section switches in between (gap 5) |
+| `uv run --no-project --with numpy python repair.py cases=seed,erase,both` | makes copies drift in several ways and checks the repair (gap 3); all cases in its first lines, `quiet=200 move` for false alarms |
+| `uv run --no-project --with numpy python passes.py passes=2 at=1300,1500,1700,1900,2260,2375` | does a repaired copy stay in step? Prints the first field that differs (gap 3) |
+| `uv run --no-project --with numpy python edge.py nosave cut kill` | client without a save, line cut, client ended during a repair (gap 3) |
+| `uv run --no-project --with numpy python nextrepair.py after=0.3` | the host goes on to the next mission while a client is being repaired (gap 3) |
+| `uv run --no-project --with numpy python tagcmp.py` | compares the map's own data in memory, where the game keeps a few running values |
 | `uv run --no-project --with numpy python skip.py` | skipping an opening cutscene |
 | `uv run --no-project python trace.py 5 "engine checkpoint"` | every client's tick queue during a reload |
 | `uv run --no-project python ..\hsinv.py` | all engine functions the scripts of Cursed Halo and the stock maps use |

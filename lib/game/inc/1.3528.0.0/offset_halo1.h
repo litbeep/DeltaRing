@@ -178,3 +178,20 @@ DefOffset(OFFSET_HALO1_PV_COOP_QUIT_EVENT, 0x1B7AA5C) // byte: 1 = leaving throu
 DefOffset(OFFSET_HALO1_PV_SAVE_HEADER, 0x2B259D8) // char**: header of the game state every save copies; int16 player count at +292, a save is only valid while it equals the live one (0xACDDC4)
 DefOffset(OFFSET_HALO1_PV_GAME_TIME, 0x2E9FD68) // game time globals*; int tick at +12
 DefOffset(OFFSET_HALO1_PV_RANDOM_SEED, 0x2EA74F8) // uint32_t: simulation random seed
+// Replacing a client's world with the host's (halo1/repair.cpp)
+DefOffset(OFFSET_HALO1_PF_STATE_TICK, 0x56330) // char (int kind) - host: appends a tick that saves (5), loads (7), restarts (9), switches the level section (1) or goes to the next map (10); client: pops the front tick whatever it is, 0 while there is none
+DefOffset(OFFSET_HALO1_PF_PENDING, 0xAC2830) // int () - between ticks: does what is asked for in the requests below, 1 when it loaded something
+DefOffset(OFFSET_HALO1_PF_ANY_PENDING, 0xAC61BC) // bool () - whether anything is asked for
+DefOffset(OFFSET_HALO1_PF_LOAD_STATE, 0xAC4EE8) // void () - loads the saved state; restarts the map when that isn't valid
+DefOffset(OFFSET_HALO1_PF_STATE_VALID, 0xACDDC4) // char (state*) - the header fits this map and player count
+DefOffset(OFFSET_HALO1_PF_CONTROL_UNIT, 0xA9AC24) // void (int local slot, int unit or -1) - the unit that local player steers; another one: aim, weapon and grenade start from it
+DefOffset(OFFSET_HALO1_PV_PLAYER_CONTROL, 0x2D8FE70) // player control globals* (596 bytes, part of the state): each local slot's aim, chosen weapon and grenade, and unit
+DefOffset(OFFSET_HALO1_PV_TAGS, 0x1C34FB0) // tag table*, 32 bytes each: class +0, offset of its data +20. A sound's data: tick at which it ends when a script started it +144, its handle +148 (0xB32F00)
+DefOffset(OFFSET_HALO1_PV_SEARCH_COUNT, 0x1C4216C) // int: number of the last search for objects, not part of the state; objects keep the number of the search that found them last (+72) and are skipped when it is the same
+DefOffset(OFFSET_HALO1_PV_REQUESTS, 0x2B23700) // the requests: byte restart +0, load +2, saving when safe +4, save now +7, everybody dead +0x17; int16 level section +0x1E (-1 none)
+DefOffset(OFFSET_HALO1_PV_GAME_WON, 0x2E9FDFC) // byte: asks for the end of the mission, as the script function game_won does; on to the next one
+DefOffset(OFFSET_HALO1_PV_SAVE_HOLDER, 0x2E3B990) // object*: byte valid +32, saved state* +40 (20 bytes of text before it), int size with those +48, live state* +56, int its size +64
+DefOffset(OFFSET_HALO1_PV_SAVE_THERE, 0x2B259D1) // byte: there is a saved state to load
+DefOffset(OFFSET_HALO1_PV_GAME_GLOBALS, 0x2D91330) // game globals* (part of the state), this machine's id at +24
+DefOffset(OFFSET_HALO1_PV_COOP_CONSUMED, 0x2E3B480) // int: ticks taken from the queue
+DefOffset(OFFSET_HALO1_PV_COOP_STATE, 0x2E3B460) // int: kind of the state tick being handled or asked for, 0 none

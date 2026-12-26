@@ -28,6 +28,7 @@ namespace Halo1::Entry::Online {
                  OFFSET_HALO1_PV_COOP_HOST_QUEUE,
                  OFFSET_HALO1_PV_COOP_TICKS,
                  OFFSET_HALO1_PV_COOP_NEXT_TICK,
+                 OFFSET_HALO1_PV_COOP_CONSUMED,
                  OFFSET_HALO1_PV_COOP_SEND_SKIN,
                  OFFSET_HALO1_PV_COOP_PARTNER,
                  OFFSET_HALO1_PV_COOP_HOST_ID,
@@ -64,7 +65,7 @@ namespace Halo1::Entry::Online {
 
     namespace {
         constexpr int kChannel = 1102;
-        constexpr int kMaxRecvPerService = 64;
+        constexpr int kMaxRecvPerService = 256;
         constexpr int kMaxFeedPerFrame = 30;
         constexpr uint64_t kStatusIntervalMs = 5000;
         constexpr uint64_t kSilenceWarnMs = 5000;
@@ -540,11 +541,17 @@ namespace Halo1::Entry::Online {
         if (id == 0 && session_exists) {
             uint64_t now = GetTickCount64();
             bool pause = false;
+            bool start_done = false;
+            int host_end = 0;
+            uint32_t nonce = 0;
             uint64_t paused_ms = 0;
             {
                 std::lock_guard<std::mutex> lock(s_mutex);
                 SyncGenerationLocked(base);
                 pause = s_host_link.ShouldWait(s_host_now);
+                start_done = s_start_done;
+                host_end = s_host_link.end();
+                nonce = s_nonce;
                 if (pause && s_pause_since == 0) {
                     s_pause_since = now;
                 } else if (!pause && s_pause_since != 0) {
@@ -558,6 +565,8 @@ namespace Halo1::Entry::Online {
             // A machine that is a bit too slow causes many short pauses.
             if (paused_ms >= kPauseLogMs)
                 LOG_INFO("[CT] host waited {} ms for a client that fell behind", paused_ms);
+            if (start_done)
+                Repair::HostFrame(base, nonce, host_end);
 
             auto* ready_ptr = reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_READY);
             uint8_t ready_before = *ready_ptr;
@@ -608,24 +617,50 @@ namespace Halo1::Entry::Online {
             if (id >= 2)
                 *reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_SEND_SKIN) = 0;
 
+            uint32_t nonce = 0;
+            bool repair_ready = false;
+            {
+                std::lock_guard<std::mutex> lock(s_mutex);
+                SyncGenerationLocked(base);
+                nonce = s_nonce;
+                repair_ready = (*reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_READY) != 0) &&
+                               s_client_link.started() && s_roster.Usable();
+            }
+            if (Repair::ClientFrame(base, id, nonce, repair_ready))
+                return ((coop_frame_t)entry_coop_frame.m_pOriginal)(a1, a2, a3);
+
+            int skip_until = Repair::SkipUntil();
             int queue_count = *reinterpret_cast<int*>(base + OFFSET_HALO1_PV_COOP_CLIENT_QUEUE + 8);
             int to_pop = kMaxFeedPerFrame - queue_count;
             std::vector<TickLink::Tick> popped;
+            int skipped = 0;
             bool log_caught_up = false;
             uint64_t caught_up_ms = 0;
             int cu_next = 0;
             int cu_queue = queue_count;
 
-            if (to_pop > 0) {
-                popped.reserve(static_cast<size_t>(to_pop));
+            if (to_pop > 0 || skip_until > 0) {
+                if (to_pop > 0)
+                    popped.reserve(static_cast<size_t>(to_pop));
                 std::lock_guard<std::mutex> lock(s_mutex);
                 SyncGenerationLocked(base);
-                for (int i = 0; i < to_pop && !s_logged_index_mismatch; ++i) {
+                int real_popped = 0;
+                while (real_popped < to_pop && !s_logged_index_mismatch) {
                     TickLink::Tick t{};
                     if (!s_client_link.Pop(t))
                         break;
+                    if (t.index < skip_until) {
+                        ++skipped;
+                        continue;
+                    }
                     popped.push_back(t);
+                    ++real_popped;
                 }
+            }
+            if (skipped > 0) {
+                *reinterpret_cast<int*>(base + OFFSET_HALO1_PV_COOP_TICKS) += skipped;
+                *reinterpret_cast<int*>(base + OFFSET_HALO1_PV_COOP_NEXT_TICK) += skipped;
+                *reinterpret_cast<int*>(base + OFFSET_HALO1_PV_COOP_CONSUMED) += skipped;
             }
 
             bool mismatch = false;
@@ -765,6 +800,7 @@ namespace Halo1::Entry::Online {
                             if (first)
                                 LOG_INFO("[CT] DESYNC tick={} expected_seed={:#x} actual_seed={:#x}",
                                          front.index, front.seed, seed);
+                            Repair::Drifted();
                         }
                     }
 
@@ -1337,8 +1373,10 @@ namespace Halo1::Entry::Online {
 
             std::vector<InPacket> roster_in;
             std::vector<InPacket> tick_in;
+            std::vector<InPacket> repair_in;
             roster_in.reserve(4);
             tick_in.reserve(8);
+            repair_in.reserve(16);
             for (int i = 0; i < kMaxRecvPerService; ++i) {
                 char buf[TickLink::kMaxPacket]{};
                 __int64 from = 0;
@@ -1351,7 +1389,9 @@ namespace Halo1::Entry::Online {
                     pkt.from = static_cast<uint64_t>(from);
                     pkt.size = static_cast<int>(len);
                     std::memcpy(pkt.data, buf, static_cast<size_t>(len));
-                    if (Roster::Agreement::IsPacket(pkt.data, static_cast<size_t>(pkt.size)))
+                    if (Repair::IsPacket(pkt.data, static_cast<size_t>(pkt.size)))
+                        repair_in.push_back(pkt);
+                    else if (Roster::Agreement::IsPacket(pkt.data, static_cast<size_t>(pkt.size)))
                         roster_in.push_back(pkt);
                     else
                         tick_in.push_back(pkt);
@@ -1497,6 +1537,18 @@ namespace Halo1::Entry::Online {
 
                     s_host_link.Service(now, session_exists, leaving, push_out);
 
+                    for (const auto& pkt : repair_in) {
+                        if (!s_roster.Knows(pkt.from))
+                            continue;
+                        for (int c = 1; c < TickLink::kMaxClients; ++c) {
+                            const auto& p = s_host_link.peer(c);
+                            if (p.connected && p.id == pkt.from) {
+                                Repair::HostPacket(pkt.from, c, p.nonce, pkt.data, static_cast<size_t>(pkt.size), now);
+                                break;
+                            }
+                        }
+                    }
+
                     if (now >= s_last_status_ms && now - s_last_status_ms >= kStatusIntervalMs) {
                         s_last_status_ms = now;
                         log_status = true;
@@ -1510,6 +1562,7 @@ namespace Halo1::Entry::Online {
                     }
                 }
 
+                Repair::ServiceHost(now, push_out);
                 send_outgoing();
 
                 if (log_gone)
@@ -1627,6 +1680,11 @@ namespace Halo1::Entry::Online {
                     }
                 }
 
+                for (const auto& pkt : repair_in)
+                    if (pkt.from == host_id)
+                        Repair::ClientPacket(pkt.data, static_cast<size_t>(pkt.size), now);
+                Repair::ServiceClient(now, host_id, push_out);
+
                 send_outgoing();
 
                 if (log_first_recv)
@@ -1665,6 +1723,7 @@ namespace Halo1::Entry::Online {
 
     // halo1.dll goes away: the next use starts clean. (A restart or checkpoint within one load keeps the stream.)
     void Reset() {
+        Repair::Reset();
         s_generation.fetch_add(1, std::memory_order_acq_rel);
         ClearPublishedRoster();
         s_pump_thread_id.store(0, std::memory_order_release);
@@ -1682,6 +1741,25 @@ namespace Halo1::Entry::Online {
         return s_tick_gone.load(std::memory_order_acquire);
     }
 
+    bool IsClient() {
+        return Active() && ClientId(ModuleBase()) >= 1;
+    }
+
+    void Append(const void* record) {
+        uintptr_t base = ModuleBase();
+        auto append_orig = (tick_append_t)entry_tick_append.m_pOriginal;
+        if (base && append_orig && record)
+            append_orig(base + OFFSET_HALO1_PV_COOP_CLIENT_QUEUE, record);
+    }
+
+    void Resume(int tick, uint32_t gone) {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        s_extras.erase(s_extras.begin(), s_extras.lower_bound(tick));
+        s_tick_extras = {};
+        s_tick_gone.store(gone, std::memory_order_release);
+        s_desync_tick = -1;
+    }
+
     Status GetStatus() {
         Status st{};
         uintptr_t base = ModuleBase();
@@ -1690,6 +1768,9 @@ namespace Halo1::Entry::Online {
         st.locals = s_roster_locals.load(std::memory_order_acquire);
         st.active = (st.players != 0);
         st.client = ClientId(base);
+        Repair::State repair = Repair::GetState();
+        st.repairs = repair.repairs;
+        st.holding = repair.holding;
         std::lock_guard<std::mutex> lock(s_mutex);
         SyncGenerationLocked(base);
         st.end = s_host_link.end();
