@@ -638,6 +638,200 @@ static void TestPackAndHash() {
     CHECK(!Pack::Unpack(corrupt.data(), corrupt.size(), unpacked.data(), unpacked.size()));
 }
 
+static void TestOldTickAndTickZeroWithPlayedZero() {
+    constexpr uint64_t kClientId = 2;
+    constexpr uint32_t kNonce = 0x55AA1122u;
+
+    for (int32_t tick : {int32_t{50000}, int32_t{0}}) {
+        auto snap = MakeSnapshot(tick, 50000, 0, static_cast<uint32_t>(tick + 17));
+        WL::Host host(WL::kSaveMagic);
+        WL::Client client(WL::kSaveMagic);
+        client.Start(1, kNonce, 1, 0, 0);
+
+        for (uint64_t now = 0; now < 5000 && !client.complete(); now += 16) {
+            client.Service(now, [&](const void* data, int size) {
+                CHECK(WL::IsPacket(data, static_cast<size_t>(size), WL::kSaveMagic));
+                CHECK(host.OnPacket(kClientId, 1, kNonce, data, static_cast<size_t>(size), now));
+            });
+            if (host.Wanted(now)) {
+                CHECK(host.WantedTick(now) == 0);
+                host.Provide(snap, now);
+            }
+            host.Service(now, [&](uint64_t, const void* data, int size) {
+                client.OnPacket(data, static_cast<size_t>(size), now);
+            });
+        }
+        CHECK(client.complete());
+        CHECK(client.info().tick == tick);
+        CHECK(client.data() == snap->data);
+    }
+}
+
+static void TestReadyRetriesAndAttemptMismatch() {
+    constexpr uint64_t kClientId = 2;
+    constexpr uint32_t kNonce = 0x42424242u;
+    constexpr uint32_t kAttempt = 77u;
+
+    auto snap = MakeSnapshot(120, 20000, 0, 99u);
+    const_cast<WL::Snapshot*>(snap.get())->info.attempt = kAttempt;
+
+    WL::Host host(WL::kSaveMagic);
+    WL::Client client(WL::kSaveMagic);
+    client.Start(1, kNonce, 1, 0, 0);
+
+    uint64_t now = 0;
+    for (; now < 5000 && !client.complete(); now += 16) {
+        client.Service(now, [&](const void* data, int size) {
+            host.OnPacket(kClientId, 1, kNonce, data, static_cast<size_t>(size), now);
+        });
+        if (host.Wanted(now))
+            host.Provide(snap, now);
+        host.Service(now, [&](uint64_t, const void* data, int size) {
+            client.OnPacket(data, static_cast<size_t>(size), now);
+        });
+    }
+    CHECK(client.complete());
+    CHECK(!host.Ready(1, kAttempt, now));
+
+    // Without SetReady a complete client sends nothing.
+    int sent_without_ready = 0;
+    for (uint64_t t = now; t < now + 500; t += 16) {
+        client.Service(t, [&](const void*, int) { ++sent_without_ready; });
+    }
+    CHECK(sent_without_ready == 0);
+
+    // Ready with another attempt number must not count.
+    client.SetReady(kAttempt + 1);
+    now += 500;
+    for (uint64_t t = now; t < now + 400; t += 16) {
+        client.Service(t, [&](const void* data, int size) {
+            host.OnPacket(kClientId, 1, kNonce, data, static_cast<size_t>(size), t);
+        });
+    }
+    CHECK(!host.Ready(1, kAttempt, now + 400));
+    CHECK(!host.Ready(1, kAttempt + 1, now + 400));
+
+    // Correct attempt: drop the first two ready packets; host still learns it.
+    client.SetReady(kAttempt);
+    int dropped = 0;
+    now += 400;
+    for (uint64_t t = now; t < now + 800; t += 16) {
+        client.Service(t, [&](const void* data, int size) {
+            if (dropped < 2) {
+                ++dropped;
+                return;
+            }
+            host.OnPacket(kClientId, 1, kNonce, data, static_cast<size_t>(size), t);
+        });
+    }
+    CHECK(dropped == 2);
+    CHECK(host.Ready(1, kAttempt, now + 800));
+    CHECK(!host.Ready(1, 0, now + 800));
+}
+
+static void TestRefuseAfterCompleteAndHostReset() {
+    constexpr uint64_t kClientId = 2;
+    constexpr uint32_t kNonce = 0x33333333u;
+    constexpr uint32_t kAttempt = 12u;
+
+    auto snap = MakeSnapshot(50, 10000, 0, 55u);
+    const_cast<WL::Snapshot*>(snap.get())->info.attempt = kAttempt;
+
+    WL::Host host(WL::kSaveMagic);
+    WL::Client client(WL::kSaveMagic);
+    client.Start(1, kNonce, 1, 0, 0);
+
+    uint64_t now = 0;
+    for (; now < 5000 && !client.complete(); now += 16) {
+        client.Service(now, [&](const void* data, int size) {
+            host.OnPacket(kClientId, 1, kNonce, data, static_cast<size_t>(size), now);
+        });
+        if (host.Wanted(now))
+            host.Provide(snap, now);
+        host.Service(now, [&](uint64_t, const void* data, int size) {
+            client.OnPacket(data, static_cast<size_t>(size), now);
+        });
+    }
+    CHECK(client.complete());
+    client.SetReady(kAttempt);
+    now += WL::kWantMs;
+    client.Service(now, [&](const void* data, int size) {
+        host.OnPacket(kClientId, 1, kNonce, data, static_cast<size_t>(size), now);
+    });
+    CHECK(host.Ready(1, kAttempt, now));
+
+    // Host resets (attempt cancelled), then refuses the next Want from the already-complete client.
+    host.Reset();
+    CHECK(!host.Ready(1, kAttempt, now));
+    now += WL::kWantMs;
+    client.Service(now, [&](const void* data, int size) {
+        CHECK(host.OnPacket(kClientId, 1, 0, data, static_cast<size_t>(size), now));
+    });
+    host.Refuse(3, now);
+    host.Service(now, [&](uint64_t, const void* data, int size) {
+        client.OnPacket(data, static_cast<size_t>(size), now);
+    });
+    CHECK(client.refused());
+}
+
+static void TestDifferentMagicsIgnored() {
+    auto snap = MakeSnapshot(10, 5000, 0, 7u);
+    WL::Host repair_host(WL::kMagic);
+    WL::Client repair_client(WL::kMagic);
+    WL::Host save_host(WL::kSaveMagic);
+    WL::Client save_client(WL::kSaveMagic);
+
+    repair_client.Start(1, 0x11u, 1, 0, 0);
+    save_client.Start(1, 0x22u, 1, 0, 0);
+
+    repair_client.Service(0, [&](const void* data, int size) {
+        CHECK(WL::IsPacket(data, static_cast<size_t>(size), WL::kMagic));
+        CHECK(!WL::IsPacket(data, static_cast<size_t>(size), WL::kSaveMagic));
+        CHECK(!save_host.OnPacket(10, 1, 0x11u, data, static_cast<size_t>(size), 0));
+        CHECK(repair_host.OnPacket(10, 1, 0x11u, data, static_cast<size_t>(size), 0));
+    });
+    save_client.Service(0, [&](const void* data, int size) {
+        CHECK(WL::IsPacket(data, static_cast<size_t>(size), WL::kSaveMagic));
+        CHECK(!WL::IsPacket(data, static_cast<size_t>(size), WL::kMagic));
+        CHECK(!repair_host.OnPacket(10, 1, 0x22u, data, static_cast<size_t>(size), 0));
+        CHECK(save_host.OnPacket(10, 1, 0x22u, data, static_cast<size_t>(size), 0));
+    });
+
+    repair_host.Provide(snap, 0);
+    repair_host.Service(0, [&](uint64_t, const void* data, int size) {
+        save_client.OnPacket(data, static_cast<size_t>(size), 0);
+        repair_client.OnPacket(data, static_cast<size_t>(size), 0);
+    });
+    CHECK(save_client.received() == 0);
+    CHECK(repair_client.received() > 0);
+}
+
+static void TestNonceExpectedZero() {
+    WL::Host host(WL::kSaveMagic);
+    auto w_zero = MakeWantPacket(1, 0u, 1, 0);
+    w_zero[0] = static_cast<uint8_t>(WL::kSaveMagic & 0xFF);
+    w_zero[1] = static_cast<uint8_t>((WL::kSaveMagic >> 8) & 0xFF);
+    w_zero[2] = static_cast<uint8_t>((WL::kSaveMagic >> 16) & 0xFF);
+    w_zero[3] = static_cast<uint8_t>((WL::kSaveMagic >> 24) & 0xFF);
+    CHECK(!host.OnPacket(10, 1, 0u, w_zero.data(), w_zero.size(), 0));
+
+    auto snap = MakeSnapshot(25, 3000, 0, 11u);
+    WL::Client client(WL::kSaveMagic);
+    client.Start(1, 0xDEADBEEFu, 1, 0, 0);
+    for (uint64_t now = 0; now < 5000 && !client.complete(); now += 16) {
+        client.Service(now, [&](const void* data, int size) {
+            CHECK(host.OnPacket(10, 1, 0u, data, static_cast<size_t>(size), now));
+        });
+        if (host.Wanted(now))
+            host.Provide(snap, now);
+        host.Service(now, [&](uint64_t, const void* data, int size) {
+            client.OnPacket(data, static_cast<size_t>(size), now);
+        });
+    }
+    CHECK(client.complete());
+    CHECK(client.data() == snap->data);
+}
+
 int main() {
     TestCleanTransfer();
     TestLossyTransfer();
@@ -653,6 +847,11 @@ int main() {
     TestClientStop();
     TestClockJumps();
     TestPackAndHash();
+    TestOldTickAndTickZeroWithPlayedZero();
+    TestReadyRetriesAndAttemptMismatch();
+    TestRefuseAfterCompleteAndHostReset();
+    TestDifferentMagicsIgnored();
+    TestNonceExpectedZero();
     std::puts("world_link_test: PASS");
     return 0;
 }

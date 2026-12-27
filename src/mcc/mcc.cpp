@@ -9,6 +9,7 @@
 #include "mcc/module/Module.h"
 #include "mcc/network/Network.h"
 #include "mcc/online/Online.h"
+#include "mcc/online/ResumeMenu.h"
 #include "mcc/splitscreen/Splitscreen.h"
 
 namespace MCC {
@@ -86,6 +87,7 @@ namespace MCC {
 
         MenuRenderLock::Initialize();
         Online::Initialize();
+        Online::ResumeMenu::Initialize();
 
 		////Ask user if they want to enable network
   //      if (MessageBox(nullptr, "Would you like to enable network?", "Network", MB_YESNO) == IDYES)

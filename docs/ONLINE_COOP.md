@@ -3,7 +3,7 @@
 Addresses are for MCC 1.3528.0.0. "Read" means read in the shipping binary, "measured" means seen on the [test bench](TEST_BENCH.md) or in logs.
 Names of Halo 1 functions come from the symbols of the 2011 Xbox 360 Anniversary build.
 
-**State:** in Halo CE three or four machines play one mission together, also in a Workshop campaign (tested with Cursed Halo Again), without any setting: they start at the same moment, every controller works, all simulate the same world, and they leave together. When a client's connection drops, the others play on.
+**State:** in Halo CE three or four machines play one mission together, also in a Workshop campaign (tested with Cursed Halo Again), without any setting: they start at the same moment, every controller works, all simulate the same world, and they leave together. When a client's connection drops, the others play on. A mission that was left can be resumed from its last checkpoint.
 Split-screen and online work together: two machines, one of them (either one) with two players on a shared screen, play with three, and both with two play with four. The missions keep players 3 and 4 with the group. Halo 2 is not working with 3 yet.
 Everything was tested on one PC with hidden copies, with simulated lag and packet loss, but never over the real internet.
 
@@ -41,7 +41,7 @@ It is lockstep: machines exchange only inputs ("ticks", 30 per second), and ever
 `tests/tick_link_test.cpp`. `src/mcc/module/entry/halo1/online.cpp` is the engine side, `src/mcc/online/Online.cpp` holds the setting and the lobby limits.
 `src/mcc/online/Roster.h` is how the machines agree on the number of players (`tests/roster_test.cpp`).
 
-- **Lobby:** the campaign's player limits (database behind `0x4000C40`) and the group check at MCC `0x513844` go from 2 to 4.
+- **Lobby:** the campaign's player limits (database behind `0x4000C40`), the group check of the mission list (MCC `0x513844`) and that of Resume and Quickstart (`0x4B27ED`) go from 2 to 4.
 - **Player count:** each client reports how many play on it (the split-screen player count) to the host as soon as the launch options are there, on the same channel. When all have reported, the host proposes a table, and commits it
   when every client has confirmed it. Only the host commits, once per load. Takes about 0.3 s on the bench, 2 s before the players are created. Four players at most; more are left out in machine order.
   With a total of 2, outside the campaign and offline the game is left alone.
@@ -96,6 +96,20 @@ A client whose random seed differs from the host's never gets back by itself; lo
 - **Giving up:** after 8 s without the host's world the client plays on out of step and tries again after 10 s, then 20 s, up to a minute ("Out of sync with the host. Restart the mission to fix it."). Three repairs in a row are quick (3 s apart), then the same growing wait.
 - **Log:** `[DR]` lines on both sides; `[DR] applied T=...` is a finished repair.
 - **Not covered:** plain two-player co-op (engine's own channel, no check there); differences that never reach the random numbers.
+
+## Resuming a mission (`src/mcc/module/entry/halo1/resume.cpp`, `src/mcc/online/CoopSave.cpp`, `src/mcc/online/ResumeMenu.cpp`)
+MCC never resumes a co-op checkpoint: "Resume" starts the mission over, with 2 machines too, and refuses 3 (limit at MCC `0x4B27ED`, shared with Quickstart, now 4). `autosave_Halo1.bin` is no help, because the next mission anybody starts overwrites it. So the mod keeps its own saves:
+
+- **Files:** `alpha_ring_coop_halo1_<campaign>_<players>p.sav` next to the DLL, 100 to 400 KB. One per campaign and number of players, so an evening with three doesn't cost the save of four. Every machine writes them, because anybody may host next time.
+  Written at every checkpoint of a campaign mission with 2 or more machines (state tick 5). Only some missions save at their start, so the world at tick 30 counts too when the mission was reached from the one before. Contents: the state, the script sound ends, the random seed, the search counter, and mission, difficulty and skulls. Checksums; a damaged file counts as none.
+- **Menu:** in an online squad, "Resume" on the Halo CE page (`0x4B139C` is it there, `0x32C57C` pressed, `0x4B1930` checks, `0x4B21E8` launches) starts the save's mission with its difficulty and skulls. Without a usable save MCC does what it always did.
+- **The save reaches everybody:** at every mission start each client asks the host for one (same protocol as the repair, own magic number). A host that isn't resuming says no within 0.2 s, before the first tick.
+- **All or none:** a client that has the save unpacked and checked says so. The host loads (from tick 15 on) once every machine has, except those that dropped out. If that takes 45 s, or the number of players is another one and there is no save for it, the mission goes on from its beginning and a notice says why.
+- **Same tick:** a load is a state tick 7. The host marks this one in the record's unused action bytes; a client that finds the mark asks for the load itself, because nothing else would. Right before the engine loads, each machine puts the save in place with its own part patched in, and afterwards sets what the state doesn't hold, as after a repair.
+  With two machines the record travels in the engine's own message, which carries **only 16 bits of the first field**; a longer mark arrived cut and the client stood still.
+- **Dropped-out machines** are counted by network id. The engine's client numbers don't follow the order of the machine list, and one machine can have two players.
+- **Log:** `[RS]` the resume, `[CS]` the files. `h1` on the bench shows `resume` under `link`: 1 waiting or asking, 2 save ready, 3 loading, 4 loaded, 5 given up.
+- **Not covered:** another number of players than at the checkpoint (the engine refuses such a state); who is player 2 or 3 depends on who connects first; split screen without a second machine; Halo 2; MCC from the Windows Store.
 
 ## Going on to the next mission (`src/mcc/module/entry/halo1/nextmission.cpp`, `src/mcc/MenuRenderLock.cpp`)
 Halo CE runs no game frames while no level is loaded (`0x85428`). Split screen on one PC freezes at the end of a level with that test, so AlphaRing removes it; online it has to stay, or the next mission is loaded before the last one is gone (crash, freeze, or back to the menu).

@@ -14,6 +14,13 @@ DefOffset(OFFSET_MCC_PV_IS_IN_GAME, 0x4000B9F) /*0x3FFCAA7*/ // bool
 DefOffset(OFFSET_MCC_PV_GAME_GLOBAL, 0x4000BC8) /*0x3FFCAC0*/ // CGameGlobal*
 DefOffset(OFFSET_MCC_PV_CAMPAIGNS, 0x4000C40) // campaign database pointer
 DefOffset(OFFSET_MCC_REMOTE_PLAYER_LIMIT, 0x513844) // the 2 in `cmp eax, 2` that limits a Halo 1/2 campaign group
+DefOffset(OFFSET_MCC_QUICK_PLAYER_LIMIT, 0x4B27ED) // the 2 in `cmp [players], 2` for Resume and Quickstart, Halo 1 and 2
+DefOffset(OFFSET_MCC_PV_PARTY, 0x4000D08) // party session*: int players in the squad at +3360
+DefOffset(OFFSET_MCC_PF_RESUME_THERE, 0x4B139C) // bool (uint title, GUID* campaign) - whether the campaign's menu has a Resume entry; mcc/online/ResumeMenu.cpp has these five
+DefOffset(OFFSET_MCC_PF_RESUME_PRESSED, 0x32C57C) // int64 (menu*) - Resume was chosen: uint title at +76, GUID campaign at +80
+DefOffset(OFFSET_MCC_PF_RESUME_CHECK, 0x4B1930) // bool (ui*, uint title) - whether it may start; tells the player why not
+DefOffset(OFFSET_MCC_PF_RESUME_BUILD, 0x4B170C) // int64 (ui*, int title, GUID* campaign) - puts the request together and launches it
+DefOffset(OFFSET_MCC_PF_CAMPAIGN_LAUNCH, 0x4B21E8) // int64 (ui*, request*) - see ResumeMenu.cpp
 DefOffset(OFFSET_MCC_PF_UI_DRAW, 0x65C220) // menus and loading screens (Scaleform): draws a frame, on the UI thread; mcc/MenuRenderLock.cpp has these nine
 DefOffset(OFFSET_MCC_PF_UI_SUBMIT, 0x890E08) // hands that frame to the graphics card, on a render thread
 DefOffset(OFFSET_MCC_PF_UI_SETUP, 0x890848) // prepares for the first frame, on a render thread

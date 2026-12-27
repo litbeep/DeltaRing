@@ -10,7 +10,8 @@
 // Client-driven unreliable chunk transfer for sending the host's packed world state.
 namespace MCC::Online::WorldLink {
     constexpr uint32_t kMagic = 0x57544944;
-    constexpr uint8_t kVersion = 1;
+    constexpr uint32_t kSaveMagic = 0x53544944;
+    constexpr uint8_t kVersion = 2;
     constexpr uint8_t kKindWant = 1;
     constexpr uint8_t kKindChunk = 2;
     constexpr uint8_t kKindRefuse = 3;
@@ -40,12 +41,12 @@ namespace MCC::Online::WorldLink {
         uint32_t gone;
         uint64_t hash;
         int32_t searches;
-        uint32_t pad;
+        uint32_t attempt;           // 0 for a repair; the resume attempt number otherwise
         uint8_t has_checkpoint;
         uint8_t save[23];
     };
 
-    // client -> host, 284 bytes
+    // client -> host, 288 bytes
     struct Want {
         uint32_t magic;
         uint8_t version;
@@ -57,6 +58,7 @@ namespace MCC::Online::WorldLink {
         int32_t played;
         uint8_t hash[8];            // Info::hash of the snapshot that `have` belongs to, 0 before the first chunk
         uint8_t have[kBitmapBytes];
+        uint32_t ready;             // attempt number once the receiver has everything in place, else 0
     };
 
     // host -> client, 88 bytes + data (up to kChunk)
@@ -87,19 +89,19 @@ namespace MCC::Online::WorldLink {
     };
 
     static_assert(sizeof(Info) == 56, "Info must be 56 bytes");
-    static_assert(sizeof(Want) == 28 + kBitmapBytes, "Want must be 284 bytes");
+    static_assert(sizeof(Want) == 32 + kBitmapBytes, "Want must be 288 bytes");
     static_assert(sizeof(Want) <= kMaxPacket, "Want must fit kMaxPacket");
     static_assert(sizeof(Chunk) == 88, "Chunk header must be 88 bytes");
     static_assert(sizeof(Chunk) + kChunk <= kMaxPacket, "Full chunk packet must fit kMaxPacket");
     static_assert(sizeof(Refuse) == 16, "Refuse must be 16 bytes");
     static_assert(sizeof(Refuse) <= kMaxPacket, "Refuse must fit kMaxPacket");
 
-    static bool IsPacket(const void* data, size_t size) {
+    inline bool IsPacket(const void* data, size_t size, uint32_t magic = kMagic) {
         if (!data || size < sizeof(uint32_t))
             return false;
-        uint32_t magic = 0;
-        std::memcpy(&magic, data, sizeof(magic));
-        return magic == kMagic;
+        uint32_t packet_magic = 0;
+        std::memcpy(&packet_magic, data, sizeof(packet_magic));
+        return packet_magic == magic;
     }
 
     struct Snapshot {
@@ -135,6 +137,8 @@ namespace MCC::Online::WorldLink {
 
     class Host {
     public:
+        explicit Host(uint32_t magic = kMagic) : magic_(magic) {}
+
         void Reset() {
             for (Slot& s : slots_)
                 s = Slot{};
@@ -153,9 +157,11 @@ namespace MCC::Online::WorldLink {
 
             Want w{};
             std::memcpy(&w, data, sizeof(w));
-            if (w.magic != kMagic || w.version != kVersion || w.kind != kKindWant)
+            if (w.magic != magic_ || w.version != kVersion || w.kind != kKindWant)
                 return false;
-            if (w.client != static_cast<uint8_t>(client_expected) || w.nonce != nonce_expected)
+            if (w.client != static_cast<uint8_t>(client_expected))
+                return false;
+            if (nonce_expected == 0 ? w.nonce == 0 : w.nonce != nonce_expected)
                 return false;
 
             Slot& s = slots_[w.client];
@@ -176,6 +182,8 @@ namespace MCC::Online::WorldLink {
                     if (s.snapshot && std::memcmp(w.hash, &s.snapshot->info.hash, sizeof(w.hash)) == 0) {
                         for (int i = 0; i < kBitmapBytes; ++i)
                             s.have[i] = static_cast<uint8_t>(s.have[i] | w.have[i]);
+                        if (w.ready != 0 && w.ready == s.snapshot->info.attempt)
+                            s.ready = w.ready;
                     }
                     return true;
                 }
@@ -308,7 +316,7 @@ namespace MCC::Online::WorldLink {
                 if (tokens_ < static_cast<double>(sizeof(WorldLink::Refuse)))
                     continue;
                 WorldLink::Refuse r{};
-                r.magic = kMagic;
+                r.magic = magic_;
                 r.version = kVersion;
                 r.kind = kKindRefuse;
                 r.reason = s.refuse_reason;
@@ -350,7 +358,7 @@ namespace MCC::Online::WorldLink {
 
                     uint8_t buf[kMaxPacket];
                     Chunk hdr{};
-                    hdr.magic = kMagic;
+                    hdr.magic = magic_;
                     hdr.version = kVersion;
                     hdr.kind = kKindChunk;
                     hdr.nonce = s.nonce;
@@ -387,6 +395,13 @@ namespace MCC::Online::WorldLink {
             return false;
         }
 
+        bool Ready(int client, uint32_t attempt, uint64_t now) const {
+            if (client < 1 || client >= kMaxClients || attempt == 0)
+                return false;
+            const Slot& s = slots_[client];
+            return s.active && !IsExpired(s, now) && s.ready == attempt;
+        }
+
     private:
         struct Slot {
             bool active = false;
@@ -405,12 +420,14 @@ namespace MCC::Online::WorldLink {
             uint8_t refuse_reason = 0;
             bool has_refuse_sent = false;
             uint64_t refuse_sent = 0;
+            uint32_t ready = 0;
         };
 
         static bool IsExpired(const Slot& s, uint64_t now) {
             return now >= s.heard && now - s.heard >= kForgetMs;
         }
 
+        uint32_t magic_;
         Slot slots_[kMaxClients]{};
         double tokens_ = static_cast<double>(kBurst);
         uint64_t last_clock_ = 0;
@@ -420,12 +437,15 @@ namespace MCC::Online::WorldLink {
 
     class Client {
     public:
+        explicit Client(uint32_t magic = kMagic) : magic_(magic) {}
+
         void Reset() {
             active_ = false;
             stopping_ = false;
             stop_left_ = 0;
             complete_ = false;
             refused_ = false;
+            ready_ = 0;
             client_ = 0;
             nonce_ = 0;
             request_ = 0;
@@ -439,6 +459,10 @@ namespace MCC::Online::WorldLink {
             data_.clear();
             has_sent_ = false;
             sent_ = 0;
+        }
+
+        void SetReady(uint32_t attempt) {
+            ready_ = attempt;
         }
 
         void Start(uint8_t client, uint32_t nonce, uint32_t request, int32_t played, uint64_t now) {
@@ -464,25 +488,25 @@ namespace MCC::Online::WorldLink {
 
         void OnPacket(const void* data, size_t size, uint64_t now) {
             (void)now;
-            if (!active_ || complete_ || refused_ || !data)
+            if (!active_ || refused_ || !data)
                 return;
 
             if (size == sizeof(Refuse)) {
                 Refuse r{};
                 std::memcpy(&r, data, sizeof(r));
-                if (r.magic == kMagic && r.version == kVersion && r.kind == kKindRefuse &&
+                if (r.magic == magic_ && r.version == kVersion && r.kind == kKindRefuse &&
                     r.nonce == nonce_ && r.request == request_) {
                     refused_ = true;
                 }
                 return;
             }
 
-            if (size < sizeof(Chunk))
+            if (complete_ || size < sizeof(Chunk))
                 return;
 
             Chunk hdr{};
             std::memcpy(&hdr, data, sizeof(hdr));
-            if (hdr.magic != kMagic || hdr.version != kVersion || hdr.kind != kKindChunk)
+            if (hdr.magic != magic_ || hdr.version != kVersion || hdr.kind != kKindChunk)
                 return;
             if (hdr.nonce != nonce_ || hdr.request != request_)
                 return;
@@ -531,7 +555,7 @@ namespace MCC::Online::WorldLink {
 
         template<class Send>
         void Service(uint64_t now, Send&& send) {
-            if (active_ && !complete_ && !refused_) {
+            if (active_ && !refused_ && (!complete_ || ready_ != 0)) {
                 if (!has_sent_ || (now >= sent_ && now - sent_ >= kWantMs)) {
                     SendWant(0, send);
                     sent_ = now;
@@ -561,7 +585,7 @@ namespace MCC::Online::WorldLink {
         template<class Send>
         void SendWant(uint8_t flags, Send&& send) {
             Want w{};
-            w.magic = kMagic;
+            w.magic = magic_;
             w.version = kVersion;
             w.kind = kKindWant;
             w.client = client_;
@@ -572,14 +596,17 @@ namespace MCC::Online::WorldLink {
             if (has_info_)
                 std::memcpy(w.hash, &info_.hash, sizeof(w.hash));
             std::memcpy(w.have, have_, kBitmapBytes);
+            w.ready = ready_;
             send(&w, static_cast<int>(sizeof(w)));
         }
 
+        uint32_t magic_;
         bool active_ = false;
         bool stopping_ = false;
         int stop_left_ = 0;
         bool complete_ = false;
         bool refused_ = false;
+        uint32_t ready_ = 0;
         uint8_t client_ = 0;
         uint32_t nonce_ = 0;
         uint32_t request_ = 0;

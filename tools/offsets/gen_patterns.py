@@ -57,6 +57,7 @@ COVER = {
     "OFFSET_HALOREACH_PF_COOP_REJOIN": 2,
     "OFFSET_HALOREACH_PF_RENDER_THROTTLE_COUNT_CALL": 5,
     "OFFSET_MCC_REMOTE_PLAYER_LIMIT": 1,
+    "OFFSET_MCC_QUICK_PLAYER_LIMIT": 1,
 }
 
 # Mid-function hooks whose detours rewrite what the code before them set up: the pattern starts at least this many

@@ -19,6 +19,8 @@ namespace Halo1::Entry::Graphics {
             online = (mode == 1 && machines >= 2);
         }
         MCC::Splitscreen::SetOnlineMission(online);
+        uintptr_t base = static_cast<uintptr_t>(entry.m_target - entry.m_offset);
+        Resume::Start(base, game_options, online);
         NextMission::Start(entry.m_target - entry.m_offset, online);
         MCC::Splitscreen::ClassicGraphicsScope classic(game_options, CGameGlobal::Halo1);
         HotJoin::Start(!online && MCC::Splitscreen::HotJoinOn());

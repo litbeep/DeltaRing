@@ -837,11 +837,11 @@ namespace AlphaRing::Bench {
             char text[512];
             std::snprintf(text, sizeof(text),
                           ",\"client\":%d,\"partner\":%d,\"ticks\":%d,\"next\":%d,\"queue\":%d,\"hostid\":\"%llx\""
-                          ",\"link\":{\"active\":%s,\"started\":%s,\"end\":%d,\"next\":%d,\"waiting\":%d,\"desync\":%d,\"players\":%d,\"ready\":%d,\"machines\":%d,\"locals\":%d,\"repairs\":%d,\"holding\":%d}}",
+                          ",\"link\":{\"active\":%s,\"started\":%s,\"end\":%d,\"next\":%d,\"waiting\":%d,\"desync\":%d,\"players\":%d,\"ready\":%d,\"machines\":%d,\"locals\":%d,\"repairs\":%d,\"holding\":%d,\"resume\":%d}}",
                           link.client, partner, ticks, next, queue, static_cast<unsigned long long>(host_id),
                           link.active ? "true" : "false", link.started ? "true" : "false",
                           link.end, link.next, link.waiting, link.desync_tick, link.players, link.ready,
-                          link.machines, link.locals, link.repairs, link.holding ? 1 : 0);
+                          link.machines, link.locals, link.repairs, link.holding ? 1 : 0, link.resume);
             FreeLibrary(module);
             return json + text;
         }

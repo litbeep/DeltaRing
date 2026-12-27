@@ -1,4 +1,5 @@
 #include "halo1.h"
+#include "world.h"
 
 #include "global/Global.h"
 #include "mcc/online/Online.h"
@@ -46,11 +47,6 @@ namespace Halo1::Entry::Repair {
 
     namespace {
         constexpr size_t kRecordSize = 108;
-        constexpr size_t kSavePrefixSize = 20;
-        constexpr char kSavePrefix[kSavePrefixSize] = "non compressed save";
-        constexpr size_t kMaxStateSize = 0x1000000;
-        constexpr int kPlayerStride = 0xC20;
-        constexpr int kMaxPlayersArray = 16;
         constexpr int kMinGameTick = 30;
         constexpr uint64_t kWatchdogMs = 2000;
         constexpr int kWatchdogFrames = 60;
@@ -66,8 +62,6 @@ namespace Halo1::Entry::Repair {
 
         using Record = std::array<uint8_t, kRecordSize>;
         using AnyPendingFn = bool (*)();
-        using StateValidFn = char (*)(const void*);
-        using ControlUnitFn = void (*)(int, int);
 
         // Guards only the WorldLink objects and State; never held while copying, packing, unpacking or calling the engine.
         std::mutex s_mutex;
@@ -79,7 +73,6 @@ namespace Halo1::Entry::Repair {
         bool s_want_hold = false;
         bool s_holding = false;
         bool s_gave_up = false;
-        bool s_borrowed = false;
         bool s_apply_refused = false;
         bool s_logged_state_mismatch = false;
         int s_skip = 0;
@@ -137,35 +130,6 @@ namespace Halo1::Entry::Repair {
 
         bool IsWatchedState(int32_t state) {
             return state == 1 || state == 5 || state == 7 || state == 9 || state == kToMenuLevel;
-        }
-
-        bool InState(const uint8_t* live, size_t state_size, const void* ptr, size_t len, size_t& out_off) {
-            if (!live || !ptr)
-                return false;
-            uintptr_t p = reinterpret_cast<uintptr_t>(ptr);
-            uintptr_t s = reinterpret_cast<uintptr_t>(live);
-            if (p < s)
-                return false;
-            size_t off = p - s;
-            if (off > state_size || len > state_size - off)
-                return false;
-            out_off = off;
-            return true;
-        }
-
-        void ClearRequests(uintptr_t base) {
-            auto* req = reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_REQUESTS);
-            req[0x00] = 0; // restart
-            req[0x02] = 0; // load
-            req[0x04] = 0; // saving when safe
-            req[0x07] = 0; // save now
-            req[0x17] = 0; // everybody dead
-            req[0x18] = 0;
-            int16_t none = -1;
-            int16_t zero = 0;
-            std::memcpy(req + 0x1E, &none, sizeof(none)); // level section
-            std::memcpy(req + 0x3C, &zero, sizeof(zero));
-            std::memcpy(req + 0x3E, &zero, sizeof(zero));
         }
 
         void CopySaveBytes(uintptr_t base, uint8_t out[23]) {
@@ -279,126 +243,11 @@ namespace Halo1::Entry::Repair {
                      reason, restored, s_next_try - now);
         }
 
-        // Where the part of the state lies that belongs to this machine: its id, which players it has, how they look and aim.
-        struct OwnPart {
-            size_t header = 0;
-            size_t globals = 0;
-            size_t players = 0;
-            int player_count = 0;
-            size_t locals = 0;
-            size_t control = 0;
-            size_t clock = 0;
-        };
-        constexpr size_t kLocalsSize = 232;
-        constexpr size_t kControlSize = 596;
-
-        bool FindOwnPart(uintptr_t base, const uint8_t* live, size_t state_size, OwnPart& own) {
-            auto pointer = [&](const AlphaRing::Offset& offset) {
-                return *reinterpret_cast<const uint8_t* const*>(base + offset);
-            };
-            auto find = [&](const uint8_t* object, size_t at, size_t length, size_t& out) {
-                return object && InState(live, state_size, object + at, length, out);
-            };
-            const uint8_t* players = pointer(OFFSET_HALO1_PV_PLAYERS);
-            if (!players)
-                return false;
-            int16_t capacity = 0;
-            int16_t stride = 0;
-            int32_t data = 0;
-            std::memcpy(&capacity, players + 32, sizeof(capacity));
-            std::memcpy(&stride, players + 34, sizeof(stride));
-            std::memcpy(&data, players + 52, sizeof(data));
-            if (stride != kPlayerStride || capacity < 0 || data < 0)
-                return false;
-            own.player_count = (std::min)(static_cast<int>(capacity), kMaxPlayersArray);
-            return find(players, static_cast<size_t>(data), static_cast<size_t>(own.player_count) * kPlayerStride, own.players) &&
-                   find(pointer(OFFSET_HALO1_PV_SAVE_HEADER), 312, 8, own.header) &&
-                   find(pointer(OFFSET_HALO1_PV_GAME_GLOBALS), 24, 8, own.globals) &&
-                   find(pointer(OFFSET_HALO1_PV_LOCAL_PLAYERS), 0, kLocalsSize, own.locals) &&
-                   find(pointer(OFFSET_HALO1_PV_PLAYER_CONTROL), 0, kControlSize, own.control) &&
-                   find(pointer(OFFSET_HALO1_PV_GAME_TIME), 12, 4, own.clock);
-        }
-
-        // The engine notes in the map's own data when a sound that a script started will be over. Scripts wait for that, but
-        // it is not part of the state: without the host's values a repaired machine drifted apart again seconds later.
-        struct SoundTimes {
-            int32_t end;
-            int32_t handle; // this machine's own, -1 when nothing was started
-        };
-        static_assert(sizeof(SoundTimes) == 8);
-        constexpr size_t kMaxTags = 0x10000;
-
-        // Of all sounds of the map, in the order of its tags, which is the same on every machine.
-        std::vector<SoundTimes*> FindSoundTimes(uintptr_t base) {
-            constexpr uint32_t kSoundClass = 0x736E6421; // 'snd!'
-            std::vector<SoundTimes*> out;
-            auto* data = *reinterpret_cast<uint8_t**>(base + OFFSET_HALO1_PV_TAG_DATA);
-            const auto file_base = *reinterpret_cast<const int64_t*>(base + OFFSET_HALO1_PV_TAG_DATA_ADDRESS);
-            const auto* tags = *reinterpret_cast<const uint8_t* const*>(base + OFFSET_HALO1_PV_TAGS);
-            if (!data || !tags)
-                return out;
-            int32_t count = 0;
-            std::memcpy(&count, data + 12, sizeof(count));
-            for (int32_t i = 0; i < count && i < static_cast<int32_t>(kMaxTags); ++i) {
-                uint32_t type = 0;
-                int32_t offset = 0;
-                std::memcpy(&type, tags + 32 * static_cast<size_t>(i), sizeof(type));
-                std::memcpy(&offset, tags + 32 * static_cast<size_t>(i) + 20, sizeof(offset));
-                if (type == kSoundClass && offset != 0)
-                    out.push_back(reinterpret_cast<SoundTimes*>(data + (offset - file_base) + 144));
-            }
-            return out;
-        }
-
-        // `from`: a state of this machine.
-        void PatchOwnPart(uint8_t* image, const uint8_t* from, const OwnPart& own) {
-            const size_t players_data_off = own.players;
-            const size_t local_globals_off = own.locals;
-            const int players_cap = own.player_count;
-            std::memcpy(image + own.header, from + own.header, 8);
-            std::memcpy(image + own.globals, from + own.globals, 8);
-            std::memcpy(image + own.control, from + own.control, kControlSize);
-
-            for (int i = 0; i < players_cap; ++i) {
-                size_t rec_off = players_data_off + static_cast<size_t>(i) * static_cast<size_t>(kPlayerStride);
-                image[rec_off + 27] = from[rec_off + 27];
-                std::memcpy(image + rec_off + 132, from + rec_off + 132, 76);
-            }
-
-            std::memcpy(image + local_globals_off, from + local_globals_off, kLocalsSize);
-            const size_t pairs[2][2] = {{4, 20}, {184, 200}};
-            for (const auto& pair : pairs) {
-                for (int slot = 0; slot < 4; ++slot) {
-                    size_t h_off = local_globals_off + pair[0] + static_cast<size_t>(slot) * 4;
-                    size_t u_off = local_globals_off + pair[1] + static_cast<size_t>(slot) * 4;
-                    int32_t handle = -1;
-                    std::memcpy(&handle, image + h_off, sizeof(handle));
-                    if (handle == -1)
-                        continue;
-
-                    int32_t index = handle & 0xFFFF;
-                    int32_t new_handle = -1;
-                    int32_t new_unit = -1;
-                    if (index >= 0 && index < players_cap) {
-                        size_t rec_off = players_data_off + static_cast<size_t>(index) * static_cast<size_t>(kPlayerStride);
-                        int16_t salt = 0;
-                        std::memcpy(&salt, image + rec_off, sizeof(salt));
-                        if (salt != 0) {
-                            new_handle = (static_cast<int32_t>(static_cast<uint16_t>(salt)) << 16) | index;
-                            std::memcpy(&new_unit, image + rec_off + 100, sizeof(new_unit));
-                        }
-                    }
-                    std::memcpy(image + h_off, &new_handle, sizeof(new_handle));
-                    std::memcpy(image + u_off, &new_unit, sizeof(new_unit));
-                }
-            }
-        }
-
         void ClearMissionState(bool reset_counters) {
             s_want_hold = false;
             s_holding = false;
             s_gave_up = false;
-            s_borrowed = false;
+            World::SetBorrowed(false);
             s_apply_refused = false;
             s_logged_state_mismatch = false;
             s_played = 0;
@@ -425,11 +274,6 @@ namespace Halo1::Entry::Repair {
             }
         }
 
-        std::string MapName(const uint8_t* header) {
-            const char* name = reinterpret_cast<const char*>(header) + 4;
-            return std::string(name, strnlen(name, 255));
-        }
-
         // Start of a frame, on every machine.
         void NoteMap(uintptr_t base) {
             const auto* header = *reinterpret_cast<const uint8_t* const*>(base + OFFSET_HALO1_PV_SAVE_HEADER);
@@ -438,7 +282,7 @@ namespace Halo1::Entry::Repair {
             const char* name = reinterpret_cast<const char*>(header) + 4;
             if (name[0] == 0 || strncmp(name, s_map.c_str(), 255) == 0)
                 return;
-            std::string map = MapName(header);
+            std::string map = World::MapName(header);
             LOG_INFO("[DR] mission {}", map);
             s_map = map;
             if (std::find(s_maps.begin(), s_maps.end(), map) == s_maps.end())
@@ -475,6 +319,8 @@ namespace Halo1::Entry::Repair {
 
     Halo1Entry(entry_pending, OFFSET_HALO1_PF_PENDING, int, pending) {
         uintptr_t base = ModuleBase();
+        int client = Online::Client();
+        Resume::BeforePending(base, client);
         if (Enabled() && s_holding && !s_apply_refused) {
             bool ready_to_apply = false;
             {
@@ -484,16 +330,25 @@ namespace Halo1::Entry::Repair {
             if (ready_to_apply && Apply(base))
                 return 1;
         }
-        return ((pending_t)entry_pending.m_pOriginal)();
+        int ret = ((pending_t)entry_pending.m_pOriginal)();
+        Resume::AfterPending(base, client);
+        return ret;
     }
 
     Halo1Entry(entry_state_tick, OFFSET_HALO1_PF_STATE_TICK, char, state_tick, int kind) {
         auto original = (state_tick_t)entry_state_tick.m_pOriginal;
+        auto call_original = [&]() -> char {
+            char ret = original(kind);
+            if (ret == 1 && kind == 5)
+                World::SetBorrowed(false);
+            Resume::StateTick(kind, ret == 1);
+            return ret;
+        };
         if (!Enabled())
-            return original(kind);
+            return call_original();
 
         if (!Online::IsClient())
-            return original(kind);
+            return call_original();
 
         if (s_holding)
             return 0;
@@ -503,17 +358,13 @@ namespace Halo1::Entry::Repair {
         auto* data = *reinterpret_cast<const uint8_t**>(queue);
         int32_t count = *reinterpret_cast<const int32_t*>(queue + 8);
         if (!data || count <= 0)
-            return original(kind);
+            return call_original();
 
         int32_t front_state = RecordState(data);
-        if (front_state == kind) {
-            char ret = original(kind);
-            if (ret == 1 && kind == 5)
-                s_borrowed = false;
-            return ret;
-        }
+        if (front_state == kind)
+            return call_original();
         if (kind == kToMenuLevel)
-            return original(kind);
+            return call_original();
 
         uint64_t now = GetTickCount64();
         if (s_can_repair && !s_gave_up && now >= s_next_try) {
@@ -530,19 +381,22 @@ namespace Halo1::Entry::Repair {
     }
 
     Halo1Entry(entry_load_state, OFFSET_HALO1_PF_LOAD_STATE, void, load_state) {
-        ((load_state_t)entry_load_state.m_pOriginal)();
-        if (!Enabled() || !s_borrowed)
-            return;
         uintptr_t base = ModuleBase();
+        bool resumed = Resume::BeforeLoad(base);
+        ((load_state_t)entry_load_state.m_pOriginal)();
+        if (resumed) {
+            Resume::AfterLoad(base);
+            return;
+        }
+        if (!World::Borrowed())
+            return;
         auto* local_globals = *reinterpret_cast<const uint8_t**>(base + OFFSET_HALO1_PV_LOCAL_PLAYERS);
         if (!local_globals)
             return;
-        auto steer = reinterpret_cast<ControlUnitFn>(base + OFFSET_HALO1_PF_CONTROL_UNIT);
-        for (int slot = 0; slot < 4; ++slot) {
-            int32_t unit = -1;
-            std::memcpy(&unit, local_globals + 200 + 4 * slot, sizeof(unit));
-            steer(slot, unit);
-        }
+        int32_t units[4] = {-1, -1, -1, -1};
+        for (int slot = 0; slot < 4; ++slot)
+            std::memcpy(&units[slot], local_globals + 200 + 4 * slot, sizeof(units[slot]));
+        World::Steer(base, units);
     }
 
     namespace {
@@ -564,21 +418,14 @@ namespace Halo1::Entry::Repair {
                 packed = s_client.data();
             }
 
-            uint8_t* holder = *reinterpret_cast<uint8_t**>(base + OFFSET_HALO1_PV_SAVE_HOLDER);
-            if (!holder) {
+            World::Holder holder;
+            if (!World::FindHolder(base, holder)) {
                 s_apply_refused = true;
-                LOG_INFO("[DR] apply refused: no save holder");
+                LOG_INFO("[DR] apply refused: no valid save holder");
                 return false;
             }
-            uint8_t* live = *reinterpret_cast<uint8_t**>(holder + 56);
-            uint8_t* saved_buf = *reinterpret_cast<uint8_t**>(holder + 40);
-            int32_t state_size_i = *reinterpret_cast<int32_t*>(holder + 64);
-            if (!live || !saved_buf || state_size_i <= 0 || static_cast<size_t>(state_size_i) > kMaxStateSize) {
-                s_apply_refused = true;
-                LOG_INFO("[DR] apply refused: bad holder size={}", state_size_i);
-                return false;
-            }
-            size_t state_size = static_cast<size_t>(state_size_i);
+            uint8_t* live = holder.live;
+            size_t state_size = holder.size;
 
             if (info.tick < s_played) {
                 s_apply_refused = true;
@@ -590,7 +437,7 @@ namespace Halo1::Entry::Repair {
             bool has_cp = info.has_checkpoint != 0;
             const size_t states_size = has_cp ? state_size * 2 : state_size;
             const size_t sounds_size = info.raw_size - states_size;
-            if (info.raw_size < states_size || sounds_size > kMaxTags * sizeof(SoundTimes)) {
+            if (info.raw_size < states_size || sounds_size > World::kMaxTags * sizeof(World::SoundTimes)) {
                 s_apply_refused = true;
                 LOG_INFO("[DR] apply refused: raw_size={} state={} cp={}", info.raw_size, state_size, has_cp ? 1 : 0);
                 return false;
@@ -616,92 +463,73 @@ namespace Halo1::Entry::Repair {
                     checkpoint[i] ^= world[i];
             }
 
-            auto state_valid = reinterpret_cast<StateValidFn>(base + OFFSET_HALO1_PF_STATE_VALID);
-            if (state_valid(world) == 0) {
+            if (!World::StateValid(base, world)) {
                 s_apply_refused = true;
                 const auto* header = *reinterpret_cast<const uint8_t* const*>(base + OFFSET_HALO1_PV_SAVE_HEADER);
                 size_t header_at = 0;
                 std::string map;
-                if (InState(live, state_size, header, 260, header_at))
-                    map = MapName(world + header_at);
+                if (World::InState(live, state_size, header, 260, header_at))
+                    map = World::MapName(world + header_at);
                 // Not when the host is still in a mission this machine has left already.
                 s_follow = !map.empty() && std::find(s_maps.begin(), s_maps.end(), map) == s_maps.end();
                 LOG_INFO("[DR] apply refused: the host's world is {}, this one {}", map, s_map);
                 return false;
             }
-            const auto sounds = FindSoundTimes(base);
-            if (sounds.size() * sizeof(SoundTimes) != sounds_size) {
+            const auto sounds = World::FindSoundTimes(base);
+            if (sounds.size() * sizeof(World::SoundTimes) != sounds_size) {
                 s_apply_refused = true;
                 LOG_INFO("[DR] apply refused: {} sounds here, {} bytes from the host", sounds.size(), sounds_size);
                 return false;
             }
-            if (checkpoint && state_valid(checkpoint) == 0) {
+            if (checkpoint && !World::StateValid(base, checkpoint)) {
                 has_cp = false;
                 checkpoint = nullptr;
             }
 
-            OwnPart own;
-            if (!FindOwnPart(base, live, state_size, own)) {
+            World::OwnPart own;
+            if (!World::FindOwnPart(base, live, state_size, own)) {
                 s_apply_refused = true;
                 LOG_INFO("[DR] apply refused: own-part layout out of bounds");
                 return false;
             }
 
-            PatchOwnPart(world, live, own);
+            World::PatchOwnPart(world, live, own);
             if (checkpoint) {
                 // Its own save of the same moment knows where its players looked then.
-                const uint8_t* saved = saved_buf + kSavePrefixSize;
-                bool same = holder[32] != 0 &&
-                            *reinterpret_cast<int32_t*>(holder + 48) == static_cast<int32_t>(state_size + kSavePrefixSize) &&
-                            state_valid(saved) != 0 && std::memcmp(saved + own.clock, checkpoint + own.clock, 4) == 0;
-                PatchOwnPart(checkpoint, same ? saved : live, own);
+                const uint8_t* saved = World::Saved(holder);
+                bool same = World::HasSave(base, holder) &&
+                            World::StateValid(base, saved) && std::memcmp(saved + own.clock, checkpoint + own.clock, 4) == 0;
+                World::PatchOwnPart(checkpoint, same ? saved : live, own);
             }
 
             int32_t units[4] = {-1, -1, -1, -1};
-            for (int slot = 0; slot < 4; ++slot)
-                std::memcpy(&units[slot], world + own.locals + 200 + 4 * slot, sizeof(int32_t));
+            World::ReadUnits(world, own, units);
 
-            ClearRequests(base);
-            std::memcpy(saved_buf, kSavePrefix, kSavePrefixSize);
-            std::memcpy(saved_buf + kSavePrefixSize, world, state_size);
-            *reinterpret_cast<int32_t*>(holder + 48) = static_cast<int32_t>(state_size + kSavePrefixSize);
-            holder[32] = 1;
-            *reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_SAVE_THERE) = 1;
+            World::ClearRequests(base);
+            World::Install(base, holder, world);
 
             ((load_state_t)entry_load_state.m_pOriginal)();
-            ClearRequests(base);
+            World::ClearRequests(base);
 
-            auto steer = reinterpret_cast<ControlUnitFn>(base + OFFSET_HALO1_PF_CONTROL_UNIT);
-            for (int slot = 0; slot < 4; ++slot)
-                steer(slot, units[slot]);
+            World::Steer(base, units);
 
             *reinterpret_cast<uint32_t*>(base + OFFSET_HALO1_PV_RANDOM_SEED) = info.seed;
             // The objects carry the host's search numbers. While this machine's counter still had to pass them, a search could
             // take an object for one it has seen already (read in the code, never seen to happen).
             auto* searches = reinterpret_cast<int32_t*>(base + OFFSET_HALO1_PV_SEARCH_COUNT);
             *searches = (std::max)(*searches, info.searches);
-            for (size_t i = 0; i < sounds.size(); ++i) {
-                SoundTimes host{};
-                std::memcpy(&host, host_sounds + i * sizeof(host), sizeof(host));
-                sounds[i]->end = host.end;
-                // Stopping a sound only clears its end if there is a handle; the engine checks it before use.
-                if (host.handle == -1 || sounds[i]->handle == -1)
-                    sounds[i]->handle = host.handle;
-            }
+            World::SetSoundTimes(sounds, host_sounds);
             RestoreSaveBytes(base, info.save);
             Online::Resume(info.tick, info.gone);
+            Resume::Repaired();
 
             if (checkpoint) {
-                std::memcpy(saved_buf, kSavePrefix, kSavePrefixSize);
-                std::memcpy(saved_buf + kSavePrefixSize, checkpoint, state_size);
-                *reinterpret_cast<int32_t*>(holder + 48) = static_cast<int32_t>(state_size + kSavePrefixSize);
-                holder[32] = 1;
-                *reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_SAVE_THERE) = 1;
-                s_borrowed = true;
+                World::Install(base, holder, checkpoint);
+                World::SetBorrowed(true);
             } else {
-                holder[32] = 0;
+                holder.object[32] = 0;
                 *reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_SAVE_THERE) = 0;
-                s_borrowed = false;
+                World::SetBorrowed(false);
             }
 
             s_skip = info.tick;
@@ -900,35 +728,28 @@ namespace Halo1::Entry::Repair {
         if (*reinterpret_cast<const int32_t*>(base + OFFSET_HALO1_PV_COOP_NEXT_TICK) != end)
             return;
 
-        const uint8_t* holder = *reinterpret_cast<const uint8_t* const*>(base + OFFSET_HALO1_PV_SAVE_HOLDER);
-        if (!holder)
+        World::Holder holder;
+        if (!World::FindHolder(base, holder))
             return;
-        const uint8_t* live = *reinterpret_cast<const uint8_t* const*>(holder + 56);
-        int32_t state_size_i = *reinterpret_cast<const int32_t*>(holder + 64);
-        if (!live || state_size_i <= 0 || static_cast<size_t>(state_size_i) > kMaxStateSize)
-            return;
-        size_t state_size = static_cast<size_t>(state_size_i);
+        const uint8_t* live = holder.live;
+        size_t state_size = holder.size;
 
         uint64_t start_ms = GetTickCount64();
-        const uint8_t* saved_buf = *reinterpret_cast<const uint8_t* const*>(holder + 40);
-        int32_t saved_size = *reinterpret_cast<const int32_t*>(holder + 48);
-        bool has_cp = holder[32] != 0 && saved_buf != nullptr &&
-                      saved_size == static_cast<int32_t>(state_size + kSavePrefixSize) &&
-                      *reinterpret_cast<const uint8_t*>(base + OFFSET_HALO1_PV_SAVE_THERE) != 0;
+        bool has_cp = World::HasSave(base, holder);
 
         uint32_t seed = *reinterpret_cast<const uint32_t*>(base + OFFSET_HALO1_PV_RANDOM_SEED);
         uint32_t gone = Online::Gone();
         uint8_t save[23]{};
         CopySaveBytes(base, save);
 
-        const auto sounds = FindSoundTimes(base);
-        const size_t sounds_size = sounds.size() * sizeof(SoundTimes);
+        const auto sounds = World::FindSoundTimes(base);
+        const size_t sounds_size = sounds.size() * sizeof(World::SoundTimes);
         std::vector<uint8_t> raw(state_size + sounds_size + (has_cp ? state_size : 0));
         std::memcpy(raw.data(), live, state_size);
         for (size_t i = 0; i < sounds.size(); ++i)
-            std::memcpy(raw.data() + state_size + i * sizeof(SoundTimes), sounds[i], sizeof(SoundTimes));
+            std::memcpy(raw.data() + state_size + i * sizeof(World::SoundTimes), sounds[i], sizeof(World::SoundTimes));
         if (has_cp) {
-            const uint8_t* cp = saved_buf + kSavePrefixSize;
+            const uint8_t* cp = World::Saved(holder);
             uint8_t* dst = raw.data() + state_size + sounds_size;
             for (size_t i = 0; i < state_size; ++i)
                 dst[i] = cp[i] ^ raw[i];

@@ -7,6 +7,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
+#include <vector>
+
+namespace MCC::Online::CoopSave { struct Save; }
 
 extern EntrySet g_pHalo1EntrySet;
 inline EntrySet* Halo1EntrySet() {return &g_pHalo1EntrySet;};
@@ -34,6 +38,27 @@ namespace Halo1::Entry {
 
     namespace NextMission {
         void Start(__int64 module, bool online); // as a mission starts (graphics.cpp), before the game runs its first frame
+    }
+
+    namespace Resume { // goes on from a co-op checkpoint of an earlier session (resume.cpp)
+        // players: 0 while the machines haven't agreed. gone: the host's list of machines that dropped out, a bit per place in `ids`.
+        struct Machines { uint64_t ids[4]; int count; int self; int host; int players; uint32_t gone; };
+        struct Packet { uint64_t from; const uint8_t* data; int size; };
+        bool Available();                                                  // the engine side can do it in this build
+        void Arm(std::shared_ptr<const MCC::Online::CoopSave::Save> save);   // the next mission, if it is the save's
+        void Start(uintptr_t base, const uint8_t* options, bool online);  // graphics.cpp, before the original game_start
+        void Reset();                                                     // halo1.dll goes away (from Online's Reset)
+        bool IsPacket(const void* data, size_t size);
+        void Service(uint64_t now, const Machines& machines, const std::vector<Packet>& packets,
+                     const std::function<void(uint64_t to, const void* data, int size)>& push);
+        void BeforePending(uintptr_t base, int client);
+        void AfterPending(uintptr_t base, int client);
+        void StateTick(int kind, bool done);
+        void Mark(uint8_t record[108]);
+        bool BeforeLoad(uintptr_t base);
+        void AfterLoad(uintptr_t base);
+        void Repaired();                                                  // this machine got the host's world instead (repair.cpp)
+        int  Stage();                                                     // 0 nothing, 1 waiting/asking, 2 save in place, 3 loading, 4 loaded, 5 given up
     }
 
     namespace Regroup { // missions with 3-4 players (regroup.cpp), from hot join's spawn hooks
@@ -81,6 +106,7 @@ namespace Halo1::Entry {
             int machines = 0;
             int locals = 0;
             int repairs = 0;
+            int resume = 0;
             bool active = false;
             bool started = false;
             bool holding = false;
@@ -88,6 +114,7 @@ namespace Halo1::Entry {
         Status GetStatus();
         uint32_t Gone();
         bool IsClient();
+        int Client();
         void Append(const void* record);
         void Resume(int tick, uint32_t gone);
     }

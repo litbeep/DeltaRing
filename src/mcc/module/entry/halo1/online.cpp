@@ -472,18 +472,29 @@ namespace Halo1::Entry::Online {
     }
 
     Halo1Entry(entry_tick_append, OFFSET_HALO1_PF_TICK_APPEND, uintptr_t, tick_append, uintptr_t array, const void* record) {
-        uintptr_t ret = ((tick_append_t)entry_tick_append.m_pOriginal)(array, record);
+        uintptr_t base = entry_tick_append.m_target ? static_cast<uintptr_t>(entry_tick_append.m_target - entry_tick_append.m_offset) : 0;
+        uint8_t marked[TickLink::kRecordSize]{};
+        const void* pass = record;
+        if (base && record && array == base + OFFSET_HALO1_PV_COOP_HOST_QUEUE && ClientId(base) == 0 && Machines(base) >= 2) {
+            int32_t state = 0;
+            std::memcpy(&state, static_cast<const uint8_t*>(record) + 96, sizeof(state));
+            if (state == 7) {
+                std::memcpy(marked, record, sizeof(marked));
+                Resume::Mark(marked);
+                pass = marked;
+            }
+        }
+        uintptr_t ret = ((tick_append_t)entry_tick_append.m_pOriginal)(array, pass);
         if (!Active())
             return ret;
 
-        uintptr_t base = entry_tick_append.m_target ? static_cast<uintptr_t>(entry_tick_append.m_target - entry_tick_append.m_offset) : 0;
-        if (!base || !record || array != base + OFFSET_HALO1_PV_COOP_HOST_QUEUE)
+        if (!base || !pass || array != base + OFFSET_HALO1_PV_COOP_HOST_QUEUE)
             return ret;
         if (ClientId(base) != 0)
             return ret;
 
         TickLink::Tick tick{};
-        std::memcpy(&tick, record, TickLink::kRecordSize);
+        std::memcpy(&tick, pass, TickLink::kRecordSize);
         tick.seed = *reinterpret_cast<uint32_t*>(base + OFFSET_HALO1_PV_RANDOM_SEED);
 
         bool ok = true;
@@ -1374,9 +1385,11 @@ namespace Halo1::Entry::Online {
             std::vector<InPacket> roster_in;
             std::vector<InPacket> tick_in;
             std::vector<InPacket> repair_in;
+            std::vector<InPacket> resume_in;
             roster_in.reserve(4);
             tick_in.reserve(8);
             repair_in.reserve(16);
+            resume_in.reserve(16);
             for (int i = 0; i < kMaxRecvPerService; ++i) {
                 char buf[TickLink::kMaxPacket]{};
                 __int64 from = 0;
@@ -1389,7 +1402,9 @@ namespace Halo1::Entry::Online {
                     pkt.from = static_cast<uint64_t>(from);
                     pkt.size = static_cast<int>(len);
                     std::memcpy(pkt.data, buf, static_cast<size_t>(len));
-                    if (Repair::IsPacket(pkt.data, static_cast<size_t>(pkt.size)))
+                    if (Resume::IsPacket(pkt.data, static_cast<size_t>(pkt.size)))
+                        resume_in.push_back(pkt);
+                    else if (Repair::IsPacket(pkt.data, static_cast<size_t>(pkt.size)))
                         repair_in.push_back(pkt);
                     else if (Roster::Agreement::IsPacket(pkt.data, static_cast<size_t>(pkt.size)))
                         roster_in.push_back(pkt);
@@ -1443,6 +1458,30 @@ namespace Halo1::Entry::Online {
                 LOG_INFO("[CR] roster start machines={} self={} host={} locals={}",
                          start_snap.machines, start_snap.self, start_snap.host, start_snap.locals);
             LogCommit(commit_snap);
+
+            if (has_roster_opts) {
+                Resume::Machines rm{};
+                std::memcpy(rm.ids, opt.ids, sizeof(rm.ids));
+                rm.count = opt.machines;
+                rm.self = opt.self;
+                rm.host = opt.host;
+                rm.players = s_roster_total.load(std::memory_order_acquire);
+                if (rm.self == rm.host && Players(base) > 0 && *reinterpret_cast<uintptr_t*>(base + OFFSET_HALO1_PV_COOP_SESSION) != 0) {
+                    std::lock_guard<std::mutex> lock(s_mutex);
+                    for (int i = 0; s_start_done && i < rm.count; ++i) {
+                        bool here = i == rm.self;
+                        for (int c = 1; c < TickLink::kMaxClients; ++c)
+                            here |= s_host_link.peer(c).id == rm.ids[i] && s_host_link.Here(c, now);
+                        if (!here)
+                            rm.gone |= 1u << i;
+                    }
+                }
+                std::vector<Resume::Packet> rpkts;
+                rpkts.reserve(resume_in.size());
+                for (const auto& pkt : resume_in)
+                    rpkts.push_back({pkt.from, pkt.data, pkt.size});
+                Resume::Service(now, rm, rpkts, push_out);
+            }
 
             int count = Players(base);
             if (count == 0) {
@@ -1724,6 +1763,7 @@ namespace Halo1::Entry::Online {
     // halo1.dll goes away: the next use starts clean. (A restart or checkpoint within one load keeps the stream.)
     void Reset() {
         Repair::Reset();
+        Resume::Reset();
         s_generation.fetch_add(1, std::memory_order_acq_rel);
         ClearPublishedRoster();
         s_pump_thread_id.store(0, std::memory_order_release);
@@ -1743,6 +1783,10 @@ namespace Halo1::Entry::Online {
 
     bool IsClient() {
         return Active() && ClientId(ModuleBase()) >= 1;
+    }
+
+    int Client() {
+        return ClientId(ModuleBase());
     }
 
     void Append(const void* record) {
@@ -1771,6 +1815,7 @@ namespace Halo1::Entry::Online {
         Repair::State repair = Repair::GetState();
         st.repairs = repair.repairs;
         st.holding = repair.holding;
+        st.resume = Resume::Stage();
         std::lock_guard<std::mutex> lock(s_mutex);
         SyncGenerationLocked(base);
         st.end = s_host_link.end();

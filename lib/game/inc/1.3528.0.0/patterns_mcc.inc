@@ -41,6 +41,26 @@ const OffsetPatterns kMccPatterns[] = {
         Rel("48 8B 05 ?? ?? ?? ?? 44 8B C9 83 CA FF 48 8B 88 C0 41 00 00", 0x3, 0x7, 0x0)}},
     {&OFFSET_MCC_REMOTE_PLAYER_LIMIT, 0x513844, Code, {
         At("83 F8 02 76 ?? 4C 8D 05 ?? ?? ?? ?? 48 8D 15 ?? ?? ?? ?? 41 B1 01 C7 44 24 28 6C 97 C7 53", 0x2)}},
+    {&OFFSET_MCC_QUICK_PLAYER_LIMIT, 0x4b27ed, Code, {
+        At("83 FE 02 77 ?? 83 3D ?? ?? ?? ?? 02 76 ?? 48 8D 15 ?? ?? ?? ?? 4C 8D 05 ?? ?? ?? ?? 41 B1 01", 0xb)}},
+    {&OFFSET_MCC_PV_PARTY, 0x4000d08, Data, {
+        Rel("4C 8B 35 ?? ?? ?? ?? 41 8B FF 33 C0 48 89 45 C0 48 89 45 C8", 0x3, 0x7, 0x0),
+        Rel("48 8B 05 ?? ?? ?? ?? 89 88 30 0E 00 00 41 8D 46 F9 83 F8 01", 0x3, 0x7, 0x0)}},
+    {&OFFSET_MCC_PF_RESUME_THERE, 0x4b139c, Code, {
+        At("48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 48 8B FA 8B F1", 0x0),
+        Rel("E8 ?? ?? ?? ?? 88 43 48 0F 10 07 F3 0F 7F 06 E8 ?? ?? ?? ?? 89 6B 4C 48 8B CB", 0x1, 0x5, 0x0)}},
+    {&OFFSET_MCC_PF_RESUME_PRESSED, 0x32c57c, Code, {
+        At("48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 56 48 83 EC 60 48 8B 05", 0x0),
+        Rel("E8 ?? ?? ?? ?? E9 ?? ?? ?? ?? 48 89 74 24 48 48 C7 44 24 50 0A 00 00 00", 0x1, 0x5, 0x0)}},
+    {&OFFSET_MCC_PF_RESUME_CHECK, 0x4b1930, Code, {
+        At("48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 56 48 83 EC 30 44 8B F2", 0x0),
+        Rel("E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 8B 97 6C 02 00 00 4C 8D 87 70 02 00 00", 0x1, 0x5, 0x0)}},
+    {&OFFSET_MCC_PF_RESUME_BUILD, 0x4b170c, Code, {
+        At("40 55 53 56 57 41 54 41 56 41 57 48 8B EC 48 83 EC 70 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 45 F8 48 63 DA", 0x0),
+        Rel("8B 97 6C 02 00 00 4C 8D 87 70 02 00 00 48 8B CF E8 ?? ?? ?? ??", 0x11, 0x15, 0x0)}},
+    {&OFFSET_MCC_PF_CAMPAIGN_LAUNCH, 0x4b21e8, Code, {
+        At("48 8B C4 56 57 41 54 41 56 41 57 48 83 EC 50 48 C7 40 C8 FE FF FF FF 48 89 58 18 48 89 68 20 48 8B 05", 0x0),
+        Rel("49 8B CE E8 ?? ?? ?? ?? 48 8B 4D F8 48 33 CC E8 ?? ?? ?? ?? 48 83 C4 70", 0x4, 0x8, 0x0)}},
     {&OFFSET_MCC_PF_UI_DRAW, 0x65c220, Code, {
         At("48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 48 48 C7 45 D8 FE FF FF FF 4C 8B EA", 0x0),
         Rel("E8 ?? ?? ?? ?? 48 8B 0F 48 8B 01 FF 50 68 84 DB 74 ?? 83 65 20 00", 0x1, 0x5, 0x0)}},

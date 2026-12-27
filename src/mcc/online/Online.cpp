@@ -28,6 +28,7 @@ namespace MCC::Online {
         std::atomic<bool> s_available{false}; // set last: the render thread's Tick may already be running
         void** s_campaigns = nullptr;
         uint8_t* s_group_limit = nullptr;
+        uint8_t* s_quick_limit = nullptr;
         std::atomic<int> s_halo1_override{0};
         std::mutex s_notice_mutex;
         std::string s_notice_text;
@@ -46,6 +47,7 @@ namespace MCC::Online {
         s_available = false;
         s_campaigns = nullptr;
         s_group_limit = nullptr;
+        s_quick_limit = nullptr;
 
         if (AlphaRing::Hook::IsWS())
             return true;
@@ -58,6 +60,8 @@ namespace MCC::Online {
 
         s_campaigns = reinterpret_cast<void**>(base + OFFSET_MCC_PV_CAMPAIGNS);
         s_group_limit = base + OFFSET_MCC_REMOTE_PLAYER_LIMIT;
+        if (AlphaRing::Found({OFFSET_MCC_QUICK_PLAYER_LIMIT}))
+            s_quick_limit = base + OFFSET_MCC_QUICK_PLAYER_LIMIT;
         s_available = true;
         return true;
     }
@@ -65,6 +69,12 @@ namespace MCC::Online {
     void Tick() {
         if (!s_available || !s_campaigns || !s_group_limit)
             return;
+
+        uint8_t want = static_cast<uint8_t>(kMaxPlayers);
+        if (s_quick_limit && *s_quick_limit != want) {
+            CPatch::apply(s_quick_limit, &want, 1);
+            LOG_INFO("[Online] quick limit -> {}", want);
+        }
 
         void* database = *s_campaigns;
         if (!database)
@@ -82,7 +92,6 @@ namespace MCC::Online {
             LOG_INFO("[Online] campaign limits -> {}", kMaxPlayers);
         }
 
-        uint8_t want = static_cast<uint8_t>(kMaxPlayers);
         if (*s_group_limit != want) {
             CPatch::apply(s_group_limit, &want, 1);
             LOG_INFO("[Online] group limit -> {}", want);

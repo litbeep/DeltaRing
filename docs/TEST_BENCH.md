@@ -34,7 +34,7 @@ so the loop is: `scratch\build.cmd` (builds and runs the tests), `down`, `up`. L
 Halo 2 through the mission list (starts Cairo Station):
 `... drive.py 0:A wait=2 0:DOWN 0:DOWN 0:A wait=2 0:DOWN 0:A wait=2.5 0:RB 0:RB 0:RB 0:RB wait=1 0:A ingame=25`
 
-With three or more players use the mission list, not Quickstart: Quickstart has its own player check that the mod does not raise.
+Quickstart works with three and four players too. If the host has a solo mission to resume, MCC asks first whether to lose it (`LEFT`, `A`); `h1coop.py` answers that by itself.
 The mission list opens on the mission played last, so go `LEFT` nine times first (it stops at mission 1).
 
 **Halo 1 co-op test:** `h1coop.py` starts a chosen mission, prints one line per second, and at the end compares the
@@ -52,6 +52,10 @@ uv run --no-project python h1coop.py again mission=2                            
 **Dropouts and kart races:** `drop.py COPY how=kill|cut|freeze back=12` makes one copy crash, lose its line or stand still in a running mission and tells whether the others play on with equal worlds; `after.py 0,1` then loads the checkpoint and restarts.
 `startloss.py 1` kills client 1 while the start waits for everybody. `kart.py first missions=8,9,10,11,12,13` plays Cursed Halo's races and prints who sits, how far they got and whether the worlds are equal. MCC's menu sometimes
 swallows a button after an exit; "nobody was seated" at tick -1 only means the mission wasn't started.
+
+**Resuming a mission:** `resume.py` saves on all copies at the same tick in a running mission, leaves, chooses "Resume" and compares the whole worlds. After a mission that was itself started with Resume the host lands in the main menu instead of the mission list: `from=main`. `reload` loads the checkpoint again right after the resume,
+`out` starts from the menu, `mod=1` is the first Workshop mod (`mod=0` the stock campaign when mods are there), `expect=start` for cases in which the mission has to begin from its start. `coop count=N` on one client, sent in the menu, makes it unable to take the save.
+`resume_drift.py` lets a client drift while the host waits, `fresh4.ps1` starts the copies afresh several times, `stacks.py PID` shows where the threads of a stuck copy are. Fields that differ in equal worlds are listed in `ckpt_noise.py`.
 
 **Drifts and repairs:** `repair.py` makes copies drift (`cases=seed,erase,hostsave,clientsave,both,reload,restart`) and compares the whole worlds afterwards; `passes.py` finds the first field in which a repaired copy differs again; `edge.py`, `nextrepair.py` and `aim.py` test
 rare moments. A copy that was just repaired several times waits longer before the next repair, so leave a minute between long runs. `h1` shows `repairs` and `holding` under `link`.
@@ -81,6 +85,7 @@ It still needs files from `C:\NucleusCoop` (Steam emulator, identity stub) and `
 - Each copy uses 2-3 GB of RAM. Close IDA first if memory is short, or start with `-Gentle`: three copies then fit next to a 14 GB game on 32 GB.
 - Four copies at most. The fourth has no Nucleus profile; `setup` makes it from the first with the next Steam id.
 - `up` retries a copy that crashes while starting (seen three times: probably an MCC timing bug near exe+0xA283C0).
+- A copy now and then ends by itself some seconds after a log line with `ucrtbase.dll+0x2FB25`: MCC's own reader of web reply headers (exe+0x266C570) runs past the end of the text. No mod function is involved; start the copies again.
 
 ## The startup crash this uncovered
 47 of the 50 crash reports in the real `LocalLow\MCC\Saved\Crashes` (Sept 4-12) are one bug in the mod: MinHook lists all threads for every hook, that
