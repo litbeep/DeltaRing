@@ -196,3 +196,21 @@ DefOffset(OFFSET_HALO1_PV_SAVE_THERE, 0x2B259D1) // byte: there is a saved state
 DefOffset(OFFSET_HALO1_PV_GAME_GLOBALS, 0x2D91330) // game globals* (part of the state), this machine's id at +24
 DefOffset(OFFSET_HALO1_PV_COOP_CONSUMED, 0x2E3B480) // int: ticks taken from the queue
 DefOffset(OFFSET_HALO1_PV_COOP_STATE, 0x2E3B460) // int: kind of the state tick being handled or asked for, 0 none
+
+// Reverse pistol (halo1/reversepistol.cpp)
+DefOffset(OFFSET_HALO1_PF_SCRIPT_LOOK_INVERT, 0xB1FA50) // void* (short function, unsigned thread, char first, int64) - the script function player0_look_invert_pitch itself
+DefOffset(OFFSET_HALO1_PF_LOOK_INVERT_SET, 0xAE5B20) // int64 (char on) - sets and saves player 0's look inversion; only that script function calls it
+DefOffset(OFFSET_HALO1_PF_INPUT_PREFERENCES, 0xBFA40) // int64 (int input) - copies an input's look settings (inverted at +0x896) before each frame's input
+DefOffset(OFFSET_HALO1_PV_INPUT_PREFERENCES, 0x2EA0610) // char[4][0x8A0] - each input's settings
+DefOffset(OFFSET_HALO1_PF_LOCAL_PLAYER_INPUT, 0xAE6968) // int (int local) - the input a local player uses, -1: none
+DefOffset(OFFSET_HALO1_PV_HS_THREADS, 0x1C35098) // hs thread data array*, records of 1300 bytes: type +2 (0: a script's), script index +4
+
+// Script hazards for 3-4 players (halo1/hazards.cpp)
+DefOffset(OFFSET_HALO1_PF_SCRIPT_TEST_VOLUME_OBJECT, 0xB19384) // ushort* (short, unsigned, char, int64) - the script function volume_test_object itself
+DefOffset(OFFSET_HALO1_PF_OBJECT_IN_TRIGGER, 0xB721CC) // char (short volume, int object)
+DefOffset(OFFSET_HALO1_PF_OBJECTS_IN_TRIGGER, 0xC572B0) // char (ushort volume, int list, char all) - volume_test_objects
+DefOffset(OFFSET_HALO1_PF_OBJECT_LIST_FIRST, 0xBFC28C) // int (ushort list, int* iterator), -1: none
+DefOffset(OFFSET_HALO1_PF_OBJECT_LIST_NEXT, 0xBFC2B8) // int (int64 unused, int* iterator), -1: none
+DefOffset(OFFSET_HALO1_PF_SCRIPT_DAMAGE_OBJECT, 0xC58310) // int64 (int effect, int object)
+DefOffset(OFFSET_HALO1_PF_SCRIPT_SET_SCALE, 0xB3BF34) // void (int object, float scale, short ticks)
+DefOffset(OFFSET_HALO1_PF_SCRIPT_MAX_VITALITY, 0xC58478) // int64 (int unit, float health, float shield)

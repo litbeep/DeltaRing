@@ -25,8 +25,6 @@ namespace Halo1::Entry::Regroup {
                                        OFFSET_HALO1_PF_OBJECT_PLACEMENT_DATA_NEW, OFFSET_HALO1_PF_OBJECT_NEW,
                                        OFFSET_HALO1_PF_OBJECT_SET_POSITION, OFFSET_HALO1_PF_OBJECT_TELEPORTED}};
 
-    constexpr int kPlayers = 4;
-
     struct Point {
         float x, y, z;
     };
@@ -52,12 +50,6 @@ namespace Halo1::Entry::Regroup {
         return count;
     }
 
-    // (players) lists those with a unit, last record first: the one the scripts call 1, and those after it.
-    struct Party {
-        int anchor = -1, anchor_index = -1; // unit and record
-        int count = 0;                      // extras
-        int unit[kPlayers - 2], index[kPlayers - 2];
-    };
     Party Extras(__int64 module) {
         Party party;
         if (!Campaign(module)) return party;
@@ -196,6 +188,15 @@ namespace Halo1::Entry::Regroup {
         char* base = *(char**)(module + OFFSET_HALO1_PV_TAG_DATA);
         if (base == nullptr || address == 0) return nullptr;
         return base + address - *(__int64*)(module + OFFSET_HALO1_PV_TAG_DATA_ADDRESS);
+    }
+
+    // Name of trigger volume `volume` in the scenario, null: out of range or missing.
+    const char* VolumeName(__int64 module, short volume) {
+        char* scenario = *(char**)(module + OFFSET_HALO1_PV_SCENARIO);
+        char* volumes = scenario ? TagBlock(module, *(int*)(scenario + 0x364)) : nullptr;
+        int count = scenario ? *(int*)(scenario + 0x360) : 0;
+        if (volumes == nullptr || volume < 0 || volume >= count) return nullptr;
+        return volumes + 0x60 * volume + 4;
     }
 
     // The label of a seat in the vehicle's tag, by name or by index; null: no such seat.
@@ -538,8 +539,8 @@ namespace Halo1::Entry::Regroup {
             if (data == nullptr || (*(unsigned short*)(data + 194) & 0x20) != 0) continue;
             Point at = Origin(module, unit);
             for (int v = 0; v < volume_count; ++v) {
-                const char* name = volumes + 0x60 * v + 4;
-                if (_stricmp(name, "water") != 0 && _stricmp(name, "lava") != 0) continue;
+                const char* name = VolumeName(module, (short)v);
+                if (name == nullptr || (_stricmp(name, "water") != 0 && _stricmp(name, "lava") != 0)) continue;
                 if (contains((short)v, &at)) {
                     *(unsigned short*)(data + 194) |= 0x20;
                     break;

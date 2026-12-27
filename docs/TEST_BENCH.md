@@ -57,6 +57,8 @@ swallows a button after an exit; "nobody was seated" at tick -1 only means the m
 `out` starts from the menu, `mod=1` is the first Workshop mod (`mod=0` the stock campaign when mods are there), `expect=start` for cases in which the mission has to begin from its start. `coop count=N` on one client, sent in the menu, makes it unable to take the save.
 `resume_drift.py` lets a client drift while the host waits, `fresh4.ps1` starts the copies afresh several times, `stacks.py PID` shows where the threads of a stuck copy are. Fields that differ in equal worlds are listed in `ckpt_noise.py`.
 
+**Reverse pistol and hazards:** `gap89.py`, see the end of `SYNC_AUDIT.md`.
+
 **A slow upload:** `net.py up=2000 buffer=200` limits what a copy sends (kbit/s, and the ms its router holds before it drops packets); `net` shows `full` (lost that way) and `bytes`. `slowline.py up=5000,2000` does it for the host only and prints how long repairs take and who stands still.
 
 **Drifts and repairs:** `repair.py` makes copies drift (`cases=seed,erase,hostsave,clientsave,both,reload,restart`) and compares the whole worlds afterwards; `passes.py` finds the first field in which a repaired copy differs again; `edge.py`, `nextrepair.py` and `aim.py` test

@@ -62,10 +62,31 @@ namespace Halo1::Entry {
     }
 
     namespace Regroup { // missions with 3-4 players (regroup.cpp), from hot join's spawn hooks
+        constexpr int kPlayers = 4;
+
+        // (players) lists those with a unit, last record first: the one the scripts call 1, and those after it.
+        struct Party {
+            int anchor = -1, anchor_index = -1; // unit and record
+            int count = 0;                      // extras
+            int unit[kPlayers - 2], index[kPlayers - 2];
+        };
+
+        int Records(__int64 module);
+        Party Extras(__int64 module);
+        int Kart(__int64 module);
+        int SpareKart(__int64 module, int kart);
+        const char* VolumeName(__int64 module, short volume);
+        char* TagBlock(__int64 module, int address);
+
         // A spot (point, facing) beside a teammate for a player who finds the starting places taken (start -1) or deserted.
         bool StartSpot(__int64 module, int player, int participants, short start, float spot[4]);
         void Settle(__int64 module, int player); // once that player has a body
         void Update(__int64 module);             // each tick
+    }
+
+    namespace ReversePistol { // weapons\reverse\reverse look flip without profile save (reversepistol.cpp)
+        void Update(__int64 module); // each tick, from hotjoin.cpp
+        void Reset();                // halo1.dll goes away, from hotjoin.cpp
     }
 
     namespace Dropout { // players whose machine is gone (dropout.cpp), from hot join's hooks

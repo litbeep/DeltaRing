@@ -186,6 +186,7 @@ namespace Halo1::Entry::HotJoin {
         if (s_active) Update(module);
         Dropout::Before(module);
         Regroup::Update(module);
+        ReversePistol::Update(module);
         ((players_update_t)entry_update.m_pOriginal)(state);
         Dropout::After(module);
     }
@@ -262,6 +263,7 @@ namespace Halo1::Entry::HotJoin {
     void Reset() {
         s_active = false;
         s_slots = s_tick = 0;
+        ReversePistol::Reset();
         for (int j = 0; j < kSlots; ++j) {
             s_place[j] = 0;
             s_held_back[j] = false;

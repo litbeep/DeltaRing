@@ -62,9 +62,17 @@ Missions 1, 2 and 3 with three machines: equal except for drawing, sound and per
 6. **Two scripts wait for a second living player** - code. The end of The Silent Cartographer needs a player in both front seats of the Pelican, and `main_wave` in Cursed Halo's last level (zuh) starts the next wave only while `player1` is alive. The mod lets the others play on after a dropout, and the player count stays,
    so whoever is left alone can't finish either one.
 7. **Only the first client's skip button counts** - code. The press travels in the engine's own input message (`0x56420`), which the mod sends from client 1 only. Machines 3 and 4, and second players, can't skip a cutscene; the host and client 1 can.
-8. **The reverse pistol turns everybody's view over** - bench for the script function, code for the weapon. While `player0` or `player1` holds it, `reverse_pistol_update` calls `player0_look_invert_pitch`, on every machine: all three copies had their look setting inverted, not just the holder's. Nothing happens when players 3 or 4 hold it.
+8. **FIXED after the audit (2026-12-27), see *Fix* below: the reverse pistol turned everybody's view over** - bench for the script function, code for the weapon. While `player0` or `player1` holds it, `reverse_pistol_update` calls `player0_look_invert_pitch`, on every machine: all three copies had their look setting inverted, not just the holder's. Nothing happens when players 3 or 4 hold it.
    The function also saves the setting to the player's profile (code). If the mission ends or the game closes while someone holds the weapon, the setting stays (seen after a change of mission), and the next map takes it for the normal one. The worlds stay equal.
-9. **Scripts that know two players** - code, partly known before. The generator overload in Two Betrayals (3 times) hurts only `player0` and `player1`. In the races, lightning shrinks only their kart and them, but takes the controls from all four for 5 s; the lower health (70) is set for two.
+   - *Fix:* that script's call is dropped, so the setting is neither changed nor saved. Instead every machine turns the look over for those of its own players who have the weapon in hand (`halo1/reversepistol.cpp`, "The reverse pistol" in `ONLINE_COOP.md`).
+   - *Test (whole missions' script, real stick input):* four machines, two machines with three players, two machines: only the holder's view goes the other way, player 3 and 4 included, and it is normal again without the weapon. Mission ended while somebody held it: normal in the next one
+     (old DLL: all three copies inverted and saved). `(player0_look_invert_pitch 1)` from anywhere else still works.
+   - *Left:* a profile that already got stuck stays inverted until its owner changes the look setting in MCC.
+9. **FIXED after the audit (2026-12-27), see *Fix* below: scripts that know two players** - code, partly known before. The generator overload in Two Betrayals (3 times) hurts only `player0` and `player1`. In the races, lightning shrinks only their kart and them, but takes the controls from all four for 5 s; the lower health (70) is set for two.
+   - *There were more than this audit first said:* the beam emitters (Halo), the shaft (The Silent Cartographer), the falls (The Library), the ovens and the lift (The Maw) and the burning trap (Pillar of Autumn) test and hurt only the two as well, in the stock maps too.
+   - *Fix:* what a script does to player 2 reaches players 3 and 4: damage, size and health, and a volume test hurts exactly those who stand in it (`halo1/hazards.cpp`, "Hazards" in `ONLINE_COOP.md`). The lightning shrinks the second kart too.
+   - *Test:* generator, emitter, health and lightning, each with the old DLL (player 3 untouched) and with four machines (all reached; the emitter only who stands in it); The Library's fall script kills player 3 alone. Seeds equal, no `DESYNC`. The other volumes use the same two functions and were not run one by one.
+   - *Left:* the passenger of Johnson's taxi (Assault on the Control Room, Cursed Halo) dies at the end of the ride only as player 1 or 2. In Two Betrayals `kill_box_1` kills only player 1; the map names that player twice.
 
 ## Decide
 
@@ -118,6 +126,8 @@ From `scratch\bench`, copies started with `bench.ps1 up -Count 3 -Gentle -Mods 2
 | `uv run --no-project --with numpy python passes.py passes=2 at=1300,1500,1700,1900,2260,2375` | does a repaired copy stay in step? Prints the first field that differs (gap 3) |
 | `uv run --no-project --with numpy python edge.py nosave cut kill` | client without a save, line cut, client ended during a repair (gap 3) |
 | `uv run --no-project --with numpy python nextrepair.py after=0.3` | the host goes on to the next mission while a client is being repaired (gap 3) |
+| `uv run --no-project --with numpy python gap89.py pistol n=4` | gives each player the reverse pistol in turn and shows whose look is inverted and what is saved (gap 8); `aim` pushes the sticks, `hold win` ends the mission while it is held |
+| `uv run --no-project --with numpy python gap89.py hazard volume=NAME at=0` | puts one of the map's volumes over a player and lets the map's script run (gap 9); `at=all wake=e7_c volume=pulse_1_trigger` is the first generator, `race` the lightning |
 | `uv run --no-project --with numpy python tagcmp.py` | compares the map's own data in memory, where the game keeps a few running values |
 | `uv run --no-project --with numpy python skip.py` | skipping an opening cutscene |
 | `uv run --no-project python trace.py 5 "engine checkpoint"` | every client's tick queue during a reload |

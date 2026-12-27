@@ -169,7 +169,16 @@ Each action logs one `[RG]` line.
 
 **Limits:** scripts that test or hurt one certain player (some explosions and kill zones) still know two. If every other player on board dies during a dropship ride, the one in the back seat still steps out inside it. In The Silent Cartographer the two dropships land
 about 7 units apart, as the script wants.
+### Hazards (`src/mcc/module/entry/halo1/hazards.cpp`)
+Scripts hurt players one by one: `(if (volume_test_objects V (player1)) (damage_object E (player1)))`. In all of Cursed Halo's and the stock maps, testing player 2 (the anchor) alone against a volume always means a hazard.
+- **Volume test of the anchor alone** (`0xC572B0`, `0xB721CC` from the script function `0xB19384`): true when the anchor or an extra is inside; who was is remembered for this tick. `water` and `lava` are left to `regroup.cpp`.
+- **`damage_object` on the anchor** (`0xC58310`): hurts those who were inside; without such a test in the same tick (the generators) the anchor and all extras.
+- **`object_set_scale`** (`0xB3BF34`) and **`unit_set_maximum_vitality`** (`0xC58478`) on the anchor reach the extras, and scaling `kart14` the second kart.
+- The bench's `hs` line runs outside the tick: things dropped by somebody it kills with `damage_object` lie up to 0.0004 apart on host and clients, also without this code. Not so when the map's own script does it.
+
 ## Workshop campaigns: Cursed Halo Again (2962107814)
+- **The reverse pistol** (`src/mcc/module/entry/halo1/reversepistol.cpp`, also in split-screen and alone): the maps' `reverse_pistol_update` sets and saves player 1's look setting on every machine (`0xAE5B20`). The mod drops the call when it comes from that script (thread `+2`, `+4`), looks each tick
+  which local players have `weapons\reverse\reverse` in hand, and flips the byte the game reads for their input (`0x2EA0610 + 0x8A0 * input + 0x896`), right after the game has written it fresh for the frame (`0xBFA40`). Nothing is saved, nothing has to be put back.
 Every machine needs the same version of the mod. Its maps are ordinary Halo CE maps, so all of the above applies. Read from its 17 maps, and measured:
 - Each map has about 110 more scripts than the stock one. The special moves switch themselves off in co-op, and the Twitch effects only run when an outside program sets a number in the game's memory; on one machine only, that would break the co-op.
 - No script takes anything from the PC it runs on into the simulation. `sound_impulse_time` uses durations stored in the map (all 1833 in one map compared), not the language or sound settings. The first mission's tutorial waits for a button on the local PC, but co-op skips it.
