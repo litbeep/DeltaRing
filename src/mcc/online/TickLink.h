@@ -130,7 +130,11 @@ namespace MCC::Online::TickLink {
                 p = Peer{};
             for (ActionSlot& slot : actions_)
                 slot = ActionSlot{};
+            repairing_ = 0;
         }
+
+        // Clients that stand still because they are fetching the host's world: a bit per client, set every frame.
+        void SetRepairing(uint32_t clients) { repairing_ = clients; }
 
         // Shift peer timers forward when this machine itself stood still, so peers are not blamed for it. All but
         // kStallMs of it: on a machine that is slow all the time a silent peer must still run out of time.
@@ -179,6 +183,8 @@ namespace MCC::Online::TickLink {
             const Peer& p = peers_[slot.client];
             if (!p.connected)
                 return false;
+            if (repairing_ & (1u << slot.client)) // its player sees a frozen picture
+                return true;
             return now >= p.heard && now - p.heard > kQuietMs;
         }
 
@@ -294,9 +300,20 @@ namespace MCC::Online::TickLink {
         bool ShouldWait(uint64_t now) {
             bool wait = false;
             int stream_end = end();
-            for (Peer& p : peers_) {
-                if (!p.connected || !p.ready ||
-                    (now >= p.heard && now - p.heard > kWaitSilentMs)) {
+            auto playing = [&](const Peer& p) {
+                return p.connected && p.ready && !(now >= p.heard && now - p.heard > kWaitSilentMs);
+            };
+            // A repair takes many seconds on a slow upload, and the others don't stand still for it. Only when nobody
+            // else is left: then the host waits as for anybody, which also leaves the whole line to the repair.
+            uint32_t others = 0;
+            for (int c = 0; c < kMaxClients; ++c) {
+                if (playing(peers_[c]))
+                    others |= (1u << c) & ~repairing_;
+            }
+            const uint32_t skip = others != 0 ? repairing_ : 0;
+            for (int c = 0; c < kMaxClients; ++c) {
+                Peer& p = peers_[c];
+                if (!playing(p) || (skip & (1u << c)) != 0) {
                     p.follows = false;
                     p.waiting = false;
                     continue;
@@ -444,6 +461,7 @@ namespace MCC::Online::TickLink {
         bool has_clock_ = false;
         Peer peers_[kMaxClients]{};
         ActionSlot actions_[kMaxPlayers]{};
+        uint32_t repairing_ = 0;
     };
 
     class Client {

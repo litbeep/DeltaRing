@@ -22,6 +22,7 @@ namespace Halo1::Entry::Resume {
                  OFFSET_HALO1_PF_ANY_PENDING,
                  OFFSET_HALO1_PF_STATE_VALID,
                  OFFSET_HALO1_PF_CONTROL_UNIT,
+                 OFFSET_HALO1_PF_CONTROL_BODY,
                  OFFSET_HALO1_PV_PLAYER_CONTROL,
                  OFFSET_HALO1_PV_TAG_DATA,
                  OFFSET_HALO1_PV_TAG_DATA_ADDRESS,
@@ -72,7 +73,7 @@ namespace Halo1::Entry::Resume {
         // Guards the transfer objects and everything read from both the game thread and the packet pump.
         // Never held while packing, unpacking, reading files or calling the engine (but for its check of a state, which only reads).
         std::mutex s_mutex;
-        WorldLink::Host s_host{WorldLink::kSaveMagic};
+        WorldLink::Host s_host{WorldLink::kSaveMagic, false};
         WorldLink::Client s_client{WorldLink::kSaveMagic};
 
         std::shared_ptr<const CoopSave::Save> s_armed_save;

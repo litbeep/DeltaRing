@@ -32,6 +32,23 @@ namespace MCC::Online::WorldLink {
     constexpr uint64_t kBytesPerSecond = 400 * 1024;
     constexpr uint64_t kBurst = 32 * 1024;
 
+    // Each client's pieces have their own speed below that, or on a slow upload the ticks wait behind them.
+    // It grows until the pieces take longer than the line's own delay explains, or many get lost, and then falls to
+    // half of what arrived: on a slow line that empties the queue, on a good one a false alarm costs little.
+    constexpr double kStartRate = 50.0 * 1024.0;
+    constexpr double kMinRate = 24.0 * 1024.0;  // 700 KB in 30 s, the longest a client waits
+    constexpr double kFastFactor = 1.25;        // per report, until it has to slow down
+    constexpr double kGrowFactor = 1.05;        // per report after that
+    constexpr double kSlowFactor = 0.5;         // of what arrived
+    constexpr double kRateBurstSeconds = 0.05;
+    constexpr double kQueueMs = 45.0;           // more than the 16 ms steps of both machines' clocks and frames
+    constexpr double kMaxJitterMs = 40.0;       // of the measured jitter, what is allowed on top
+    constexpr double kTripShare = 0.5;          // of a new report in the averages
+    constexpr double kJitterShare = 0.125;
+    constexpr uint64_t kSlowerMs = 200;         // time for a slower speed to show
+    constexpr uint64_t kMaxResendMs = 2000;
+    constexpr uint32_t kMinLossResends = 4;
+
     // Metadata carried in every chunk; `save` is opaque to the protocol.
     // 56 bytes
     struct Info {
@@ -137,7 +154,8 @@ namespace MCC::Online::WorldLink {
 
     class Host {
     public:
-        explicit Host(uint32_t magic = kMagic) : magic_(magic) {}
+        // yields: gives way to the ticks on a slow upload. Not when everybody waits for the transfer anyway.
+        explicit Host(uint32_t magic = kMagic, bool yields = true) : magic_(magic), yields_(yields) {}
 
         void Reset() {
             for (Slot& s : slots_)
@@ -180,10 +198,25 @@ namespace MCC::Online::WorldLink {
                     // After a break in the line the host may have made another snapshot for the same request.
                     // OR so a reordered older Want of the same request never clears a received bit.
                     if (s.snapshot && std::memcmp(w.hash, &s.snapshot->info.hash, sizeof(w.hash)) == 0) {
+                        bool has_sample = false;
+                        uint64_t trip = 0;
+                        for (int idx = 0; idx < s.count; ++idx) {
+                            if (HasBit(s.have, idx) || !HasBit(w.have, idx))
+                                continue;
+                            s.arrived_since += sizeof(Chunk) + ChunkSize(s.snapshot->data.size(), idx);
+                            if (s.times[idx] == 1) {
+                                uint64_t sample = now >= s.sent_at[idx] ? now - s.sent_at[idx] : 0;
+                                if (!has_sample || sample < trip) {
+                                    has_sample = true;
+                                    trip = sample;
+                                }
+                            }
+                        }
                         for (int i = 0; i < kBitmapBytes; ++i)
                             s.have[i] = static_cast<uint8_t>(s.have[i] | w.have[i]);
                         if (w.ready != 0 && w.ready == s.snapshot->info.attempt)
                             s.ready = w.ready;
+                        UpdateRate(s, now, has_sample, trip);
                     }
                     return true;
                 }
@@ -218,8 +251,20 @@ namespace MCC::Online::WorldLink {
                 s.snapshot = std::move(reusable);
                 s.count = ChunkCount(s.snapshot->data.size());
                 s.next_index = 0;
+                ResetRate(s, now);
             }
             return true;
+        }
+
+        // Clients in the middle of a transfer, a bit per client: from the first request until they have loaded the world.
+        uint32_t Clients(uint64_t now) const {
+            uint32_t mask = 0;
+            for (int i = 1; i < kMaxClients; ++i) {
+                const Slot& s = slots_[i];
+                if (s.active && !IsExpired(s, now) && !s.refused)
+                    mask |= 1u << i;
+            }
+            return mask;
         }
 
         bool Wanted(uint64_t now) const {
@@ -267,6 +312,7 @@ namespace MCC::Online::WorldLink {
                     s.snapshot = snap;
                     s.count = count;
                     s.next_index = 0;
+                    ResetRate(s, now);
                 }
             }
         }
@@ -303,6 +349,13 @@ namespace MCC::Online::WorldLink {
                 double dt_ms = static_cast<double>(now - last_clock_);
                 double refill = dt_ms * (static_cast<double>(kBytesPerSecond) / 1000.0);
                 tokens_ = (std::min)(static_cast<double>(kBurst), tokens_ + refill);
+                for (int i = 1; i < kMaxClients; ++i) {
+                    Slot& s = slots_[i];
+                    if (!s.active || !s.snapshot)
+                        continue;
+                    double slot_refill = dt_ms * (s.rate / 1000.0);
+                    s.budget = (std::min)(SlotBurst(s.rate), s.budget + slot_refill);
+                }
                 last_clock_ = now;
             }
 
@@ -338,12 +391,13 @@ namespace MCC::Online::WorldLink {
                     if (!s.active || !s.snapshot || s.count <= 0)
                         continue;
 
+                    uint64_t resend_ms = ResendDelay(s);
                     int found = -1;
                     for (int n = 0; n < s.count; ++n) {
                         int idx = (s.next_index + n) % s.count;
                         if (HasBit(s.have, idx))
                             continue;
-                        if (!s.sent[idx] || (now >= s.sent_at[idx] && now - s.sent_at[idx] >= kResendMs)) {
+                        if (s.times[idx] == 0 || (now >= s.sent_at[idx] && now - s.sent_at[idx] >= resend_ms)) {
                             found = idx;
                             break;
                         }
@@ -353,7 +407,7 @@ namespace MCC::Online::WorldLink {
 
                     size_t payload_size = ChunkSize(s.snapshot->data.size(), found);
                     size_t pkt_size = sizeof(Chunk) + payload_size;
-                    if (tokens_ < static_cast<double>(pkt_size))
+                    if (tokens_ < static_cast<double>(pkt_size) || (yields_ && s.budget < static_cast<double>(pkt_size)))
                         continue;
 
                     uint8_t buf[kMaxPacket];
@@ -375,7 +429,13 @@ namespace MCC::Online::WorldLink {
 
                     send(s.from, buf, static_cast<int>(pkt_size));
                     tokens_ -= static_cast<double>(pkt_size);
-                    s.sent[found] = true;
+                    s.budget -= static_cast<double>(pkt_size);
+                    if (s.times[found] > 0)
+                        ++s.resent_since;
+                    ++s.sent_since;
+                    s.bytes_since += pkt_size;
+                    if (s.times[found] < 255)
+                        ++s.times[found];
                     s.sent_at[found] = now;
                     s.next_index = (found + 1) % s.count;
                     rr_ = (c + 1) % kMaxClients;
@@ -414,8 +474,24 @@ namespace MCC::Online::WorldLink {
             std::shared_ptr<const Snapshot> snapshot;
             int count = 0;
             int next_index = 0;
-            bool sent[kMaxChunks]{};
+            uint8_t times[kMaxChunks]{};
             uint64_t sent_at[kMaxChunks]{};
+            double rate = kStartRate;
+            double budget = SlotBurst(kStartRate);
+            bool fast_start = true;
+            bool has_trip = false;
+            double trip_smooth = 0.0;   // how long a piece takes until its report is back
+            double trip_best = 0.0;     // the smallest trip_smooth
+            double jitter = 0.0;        // how far one report is off, on average
+            bool has_slower = false;
+            uint64_t slower_at = 0;
+            bool has_report = false;
+            uint64_t report_at = 0;
+            double arrived_rate = 0.0;  // bytes/s, smoothed
+            size_t arrived_since = 0;
+            uint32_t sent_since = 0;
+            uint32_t resent_since = 0;
+            size_t bytes_since = 0;
             bool refused = false;
             uint8_t refuse_reason = 0;
             bool has_refuse_sent = false;
@@ -423,11 +499,92 @@ namespace MCC::Online::WorldLink {
             uint32_t ready = 0;
         };
 
+        static double SlotBurst(double rate) {
+            return (std::max)(static_cast<double>(2 * kMaxPacket), rate * kRateBurstSeconds);
+        }
+
+        static void ResetRate(Slot& s, uint64_t now) {
+            s.rate = kStartRate;
+            s.budget = SlotBurst(kStartRate);
+            s.fast_start = true;
+            s.has_trip = false;
+            s.trip_smooth = 0.0;
+            s.trip_best = 0.0;
+            s.jitter = 0.0;
+            s.has_slower = false;
+            s.slower_at = 0;
+            s.has_report = true;
+            s.report_at = now;
+            s.arrived_rate = 0.0;
+            s.arrived_since = 0;
+            s.sent_since = 0;
+            s.resent_since = 0;
+            s.bytes_since = 0;
+        }
+
+        static uint64_t ResendDelay(const Slot& s) {
+            if (!s.has_trip)
+                return kResendMs;
+            uint64_t calc = static_cast<uint64_t>(2.0 * s.trip_smooth + static_cast<double>(2 * kWantMs));
+            return (std::clamp)(calc, kResendMs, kMaxResendMs);
+        }
+
+        static void UpdateRate(Slot& s, uint64_t now, bool has_sample, uint64_t trip) {
+            if (has_sample) {
+                double sample = static_cast<double>(trip);
+                if (!s.has_trip) {
+                    s.has_trip = true;
+                    s.trip_smooth = sample;
+                    s.trip_best = sample;
+                } else {
+                    double off = sample > s.trip_smooth ? sample - s.trip_smooth : s.trip_smooth - sample;
+                    s.jitter += (off - s.jitter) * kJitterShare;
+                    s.trip_smooth += (sample - s.trip_smooth) * kTripShare;
+                    s.trip_best = (std::min)(s.trip_best, s.trip_smooth);
+                }
+            }
+
+            bool lossy = s.resent_since >= kMinLossResends && s.resent_since * 5 > s.sent_since;
+            if (!has_sample && !lossy)
+                return;
+
+            double dt_s = (s.has_report && now > s.report_at) ? static_cast<double>(now - s.report_at) / 1000.0 : 0.0;
+            if (dt_s > 0.0) {
+                double arrived = static_cast<double>(s.arrived_since) / dt_s;
+                s.arrived_rate = s.arrived_rate > 0.0 ? s.arrived_rate * 0.5 + arrived * 0.5 : arrived;
+            }
+
+            bool queue = has_sample && s.trip_smooth > s.trip_best + kQueueMs + (std::min)(s.jitter, kMaxJitterMs);
+            if (lossy || queue) {
+                s.fast_start = false;
+                if (!s.has_slower || (now >= s.slower_at && now - s.slower_at >= kSlowerMs)) {
+                    s.rate = (std::max)(kMinRate, (std::min)(s.rate, s.arrived_rate) * kSlowFactor);
+                    s.budget = (std::min)(s.budget, SlotBurst(s.rate));
+                    s.slower_at = now;
+                    s.has_slower = true;
+                }
+            } else {
+                double allowed = dt_s * s.rate;
+                if (allowed <= 0.0 || static_cast<double>(s.bytes_since) >= 0.5 * allowed) {
+                    double next = s.rate * (s.fast_start ? kFastFactor : kGrowFactor);
+                    s.rate = (std::min)(static_cast<double>(kBytesPerSecond), next);
+                }
+            }
+
+            s.arrived_since = 0;
+            s.sent_since = 0;
+            s.resent_since = 0;
+            s.bytes_since = 0;
+            s.report_at = now;
+            s.has_report = true;
+        }
+
         static bool IsExpired(const Slot& s, uint64_t now) {
             return now >= s.heard && now - s.heard >= kForgetMs;
         }
 
         uint32_t magic_;
+        bool yields_;
         Slot slots_[kMaxClients]{};
         double tokens_ = static_cast<double>(kBurst);
         uint64_t last_clock_ = 0;
@@ -459,6 +616,7 @@ namespace MCC::Online::WorldLink {
             data_.clear();
             has_sent_ = false;
             sent_ = 0;
+            progress_ = 0;
         }
 
         void SetReady(uint32_t attempt) {
@@ -466,13 +624,13 @@ namespace MCC::Online::WorldLink {
         }
 
         void Start(uint8_t client, uint32_t nonce, uint32_t request, int32_t played, uint64_t now) {
-            (void)now;
             Reset();
             active_ = true;
             client_ = client;
             nonce_ = nonce;
             request_ = request;
             played_ = played;
+            progress_ = now;
         }
 
         void Stop(uint64_t now) {
@@ -549,6 +707,7 @@ namespace MCC::Online::WorldLink {
                         payload, expect_size);
             SetBit(have_, hdr.index);
             ++received_;
+            progress_ = now;
             if (received_ == expected_)
                 complete_ = true;
         }
@@ -580,6 +739,7 @@ namespace MCC::Online::WorldLink {
         const std::vector<uint8_t>& data() const { return data_; }
         int received() const { return received_; }
         int expected() const { return expected_; }
+        uint64_t progress() const { return progress_; }
 
     private:
         template<class Send>
@@ -620,5 +780,6 @@ namespace MCC::Online::WorldLink {
         std::vector<uint8_t> data_;
         bool has_sent_ = false;
         uint64_t sent_ = 0;
+        uint64_t progress_ = 0;
     };
 }

@@ -185,6 +185,7 @@ DefOffset(OFFSET_HALO1_PF_ANY_PENDING, 0xAC61BC) // bool () - whether anything i
 DefOffset(OFFSET_HALO1_PF_LOAD_STATE, 0xAC4EE8) // void () - loads the saved state; restarts the map when that isn't valid
 DefOffset(OFFSET_HALO1_PF_STATE_VALID, 0xACDDC4) // char (state*) - the header fits this map and player count
 DefOffset(OFFSET_HALO1_PF_CONTROL_UNIT, 0xA9AC24) // void (int local slot, int unit or -1) - the unit that local player steers; another one: aim, weapon and grenade start from it
+DefOffset(OFFSET_HALO1_PF_CONTROL_BODY, 0xA9AB60) // void (int local slot, int unit or -1) - the same for the unit whose aim and buttons are read (+0x10); the engine always calls both
 DefOffset(OFFSET_HALO1_PV_PLAYER_CONTROL, 0x2D8FE70) // player control globals* (596 bytes, part of the state): each local slot's aim, chosen weapon and grenade, and unit
 DefOffset(OFFSET_HALO1_PV_TAGS, 0x1C34FB0) // tag table*, 32 bytes each: class +0, offset of its data +20. A sound's data: tick at which it ends when a script started it +144, its handle +148 (0xB32F00)
 DefOffset(OFFSET_HALO1_PV_SEARCH_COUNT, 0x1C4216C) // int: number of the last search for objects, not part of the state; objects keep the number of the search that found them last (+72) and are skipped when it is the same

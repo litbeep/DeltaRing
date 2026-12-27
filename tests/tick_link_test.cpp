@@ -1092,6 +1092,69 @@ static void TestReadyCountTimeoutAndReconnect() {
     CHECK(host.ReadyCount(10201) == 1);
 }
 
+static void TestNoWaitForRepair() {
+    Link::Host host;
+    constexpr uint8_t kCount = 3;
+    int pushed = 0;
+    auto push_to = [&](int target) {
+        while (pushed < target)
+            CHECK(host.Push(MakeTick(++pushed)));
+    };
+    uint32_t seq = 0;
+    auto send_ack = [&](uint8_t client, int next, uint64_t now) {
+        Link::Input in{};
+        in.player = client;
+        in.action[0] = 1;
+        auto pkt = BuildAck(client, kCount, 0xAAA0u + client, next, ++seq, {in}, Link::kAckReady, 0);
+        CHECK(host.OnAck(0x6000u + client, pkt.data(), pkt.size(), kCount, now));
+    };
+
+    push_to(100);
+    send_ack(1, 101, 0);
+    send_ack(2, 101, 0);
+    CHECK(!host.ShouldWait(0));
+
+    // Client 2 stands still. Without a repair the host waits for it, with one it plays on with client 1.
+    push_to(200);
+    send_ack(1, 201, 100);
+    send_ack(2, 101, 100);
+    CHECK(host.ShouldWait(100));
+    host.SetRepairing(1u << 2);
+    CHECK(!host.ShouldWait(100));
+    CHECK(host.Quiet(2, 100));
+    CHECK(!host.Quiet(1, 100));
+
+    // Client 1 falls behind meanwhile: that still counts.
+    push_to(300);
+    CHECK(host.ShouldWait(200));
+    send_ack(1, 301, 300);
+    CHECK(!host.ShouldWait(300));
+
+    // Repaired, but still far behind: it catches up first, then it counts again.
+    host.SetRepairing(0);
+    send_ack(2, 201, 400);
+    CHECK(!host.ShouldWait(400));
+    CHECK(!host.Quiet(2, 400));
+    send_ack(2, 301, 500);
+    CHECK(!host.ShouldWait(500));
+    push_to(400);
+    send_ack(1, 401, 600);
+    send_ack(2, 301, 600);
+    CHECK(host.ShouldWait(600));
+
+    // Everybody is being repaired: nobody to play with, so the host waits.
+    send_ack(1, 401, 700);
+    send_ack(2, 401, 700);
+    CHECK(!host.ShouldWait(700));
+    push_to(500);
+    host.SetRepairing((1u << 1) | (1u << 2));
+    CHECK(host.ShouldWait(800));
+    // Client 1 is back in the game: enough to play on.
+    send_ack(1, 501, 900);
+    host.SetRepairing(1u << 2);
+    CHECK(!host.ShouldWait(900));
+}
+
 static void TestShouldWait() {
     Link::Host host;
     constexpr uint8_t kCount = 3;
@@ -1478,6 +1541,7 @@ int main() {
     TestReadyAndBacklog();
     TestReadyCountTimeoutAndReconnect();
     TestShouldWait();
+    TestNoWaitForRepair();
     TestLeaving();
     TestVersion3RefusedAndSizes();
     TestAdvanceStallAndHealthyVsSilent();

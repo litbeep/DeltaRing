@@ -91,6 +91,7 @@ namespace Halo1::Entry {
         void ClientPacket(const void* data, size_t size, uint64_t now);
         void ServiceHost(uint64_t now, const PushFn& push);
         void ServiceClient(uint64_t now, uint64_t host_id, const PushFn& push);
+        uint32_t Clients(uint64_t now); // on the host: who is being repaired, a bit per client
         State GetState();
     }
 

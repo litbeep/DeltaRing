@@ -21,6 +21,7 @@ namespace Halo1::Entry::Repair {
                  OFFSET_HALO1_PF_ANY_PENDING,
                  OFFSET_HALO1_PF_STATE_VALID,
                  OFFSET_HALO1_PF_CONTROL_UNIT,
+                 OFFSET_HALO1_PF_CONTROL_BODY,
                  OFFSET_HALO1_PV_PLAYER_CONTROL,
                  OFFSET_HALO1_PV_TAG_DATA,
                  OFFSET_HALO1_PV_TAG_DATA_ADDRESS,
@@ -51,6 +52,7 @@ namespace Halo1::Entry::Repair {
         constexpr uint64_t kWatchdogMs = 2000;
         constexpr int kWatchdogFrames = 60;
         constexpr uint64_t kHoldTimeoutMs = 8000;
+        constexpr uint64_t kHoldMaxMs = 30000;
         constexpr uint64_t kMinWaitMs = 3000;       // between repairs
         constexpr int kQuickRepairs = 3;            // that many in a row; if the drift still comes back, the wait doubles each time
         constexpr uint64_t kFailedWaitMs = 10000;   // an attempt that fails costs a standstill of 8 s
@@ -608,9 +610,11 @@ namespace Halo1::Entry::Repair {
         if (s_holding) {
             DrainQueue(base);
             bool refused = s_apply_refused;
+            uint64_t progress = 0;
             if (!refused) {
                 std::lock_guard<std::mutex> lock(s_mutex);
                 refused = s_client.refused();
+                progress = s_client.progress();
             }
             if (s_follow) {
                 Follow(base, now);
@@ -620,8 +624,13 @@ namespace Halo1::Entry::Repair {
                 GiveUp(now, "refused");
                 return false;
             }
-            if (now >= s_hold_since && now - s_hold_since >= kHoldTimeoutMs) {
+            uint64_t since = (std::max)(s_hold_since, progress);
+            if (now >= since && now - since >= kHoldTimeoutMs) {
                 GiveUp(now, "timeout");
+                return false;
+            }
+            if (now >= s_hold_since && now - s_hold_since >= kHoldMaxMs) {
+                GiveUp(now, "too slow");
                 return false;
             }
             return true;
@@ -727,6 +736,10 @@ namespace Halo1::Entry::Repair {
             return;
         if (*reinterpret_cast<const int32_t*>(base + OFFSET_HALO1_PV_COOP_NEXT_TICK) != end)
             return;
+        // Right after a restart nobody has a body yet: the client's camera would follow one that isn't there, and crash.
+        uintptr_t time_ptr = *reinterpret_cast<uintptr_t*>(base + OFFSET_HALO1_PV_GAME_TIME);
+        if (!time_ptr || *reinterpret_cast<const int*>(time_ptr + 12) <= kMinGameTick)
+            return;
 
         World::Holder holder;
         if (!World::FindHolder(base, holder))
@@ -826,6 +839,11 @@ namespace Halo1::Entry::Repair {
         s_client.Service(now, [&](const void* data, int size) {
             push(host_id, data, size);
         });
+    }
+
+    uint32_t Clients(uint64_t now) {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        return s_host.Clients(now);
     }
 
     State GetState() {

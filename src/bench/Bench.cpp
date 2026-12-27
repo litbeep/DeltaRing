@@ -323,6 +323,7 @@ namespace AlphaRing::Bench {
         static int WSAAPI SendToHook(SOCKET s, const char* buf, int n, int flags, const sockaddr* to, int len) {
             if (!PrepareSend(s, to)) return SOCKET_ERROR;
             ++g_line.counters.sent;
+            if (n >= 0) g_line.counters.bytes += static_cast<uint64_t>(n) + 28;
             if (g_line.On() && to && buf && n > 0 && len > 0 && len <= static_cast<int>(sizeof(sockaddr_storage)) && NetSim::Line::IsDatagram(s)) {
                 g_line.Queue(g_origSendTo, s, std::vector<char>(buf, buf + n), flags, to, len);
                 return n;
@@ -338,6 +339,11 @@ namespace AlphaRing::Bench {
                                         LPWSAOVERLAPPED ov, LPWSAOVERLAPPED_COMPLETION_ROUTINE done) {
             if (!PrepareSend(s, to)) return SOCKET_ERROR;
             ++g_line.counters.sent;
+            uint64_t total = 0;
+            if (bufs) {
+                for (DWORD i = 0; i < count; ++i) total += bufs[i].len;
+            }
+            g_line.counters.bytes += total + 28;
             if (g_line.On() && to && bufs && len > 0 && len <= static_cast<int>(sizeof(sockaddr_storage)) && NetSim::Line::IsDatagram(s)) {
                 if (!ov && !done) {
                     std::vector<char> data;
@@ -742,7 +748,7 @@ namespace AlphaRing::Bench {
             return "{\"ok\":true}";
         }
 
-        // net [delay=75] [jitter=20] [loss=2] : makes this copy's outgoing UDP traffic late (ms, one way) and lossy (percent). Without arguments: how it stands.
+        // net [delay=75] [jitter=20] [loss=2] [up=1000] [buffer=200] : makes this copy's outgoing UDP traffic late (ms, one way), lossy (percent), and upload-limited (kbit/s, ms). Without arguments: how it stands.
         static std::string HandleNet(const std::vector<std::string>& args) {
             if (args.size() > 1) {
                 NetSim::Settings want;
@@ -750,19 +756,24 @@ namespace AlphaRing::Bench {
                     const size_t eq = args[i].find('=');
                     const std::string key = args[i].substr(0, eq);
                     const double value = eq == std::string::npos ? -1 : std::atof(args[i].c_str() + eq + 1);
-                    if (value < 0 || value > 2000) return "{\"ok\":false,\"error\":\"bad_argument\"}";
-                    if (key == "delay") want.delay = static_cast<int>(value);
-                    else if (key == "jitter") want.jitter = static_cast<int>(value);
+                    if (eq == std::string::npos || value < 0) return "{\"ok\":false,\"error\":\"bad_argument\"}";
+                    if (key == "delay" && value <= 2000) want.delay = static_cast<int>(value);
+                    else if (key == "jitter" && value <= 2000) want.jitter = static_cast<int>(value);
                     else if (key == "loss" && value <= 100) want.loss = value;
+                    else if (key == "up" && value <= 1000000) want.up = static_cast<int>(value);
+                    else if (key == "buffer" && value >= 1 && value <= 5000) want.buffer = static_cast<int>(value);
                     else return "{\"ok\":false,\"error\":\"bad_argument\"}";
                 }
                 g_line.Set(want);
             }
             const auto now = g_line.Get();
-            char text[256];
-            std::snprintf(text, sizeof(text), "{\"ok\":true,\"delay\":%d,\"jitter\":%d,\"loss\":%.1f,\"sent\":%llu,\"delayed\":%llu,\"dropped\":%llu,\"untouched\":%llu}",
-                          now.delay, now.jitter, now.loss, (unsigned long long)g_line.counters.sent, (unsigned long long)g_line.counters.delayed,
-                          (unsigned long long)g_line.counters.dropped, (unsigned long long)g_line.counters.untouched);
+            char text[512];
+            std::snprintf(text, sizeof(text),
+                          "{\"ok\":true,\"delay\":%d,\"jitter\":%d,\"loss\":%.1f,\"up\":%d,\"buffer\":%d,\"sent\":%llu,\"delayed\":%llu,\"dropped\":%llu,\"full\":%llu,\"bytes\":%llu,\"untouched\":%llu}",
+                          now.delay, now.jitter, now.loss, now.up, now.buffer,
+                          (unsigned long long)g_line.counters.sent, (unsigned long long)g_line.counters.delayed,
+                          (unsigned long long)g_line.counters.dropped, (unsigned long long)g_line.counters.full,
+                          (unsigned long long)g_line.counters.bytes, (unsigned long long)g_line.counters.untouched);
             return text;
         }
 

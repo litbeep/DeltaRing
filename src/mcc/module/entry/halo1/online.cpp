@@ -559,6 +559,11 @@ namespace Halo1::Entry::Online {
             {
                 std::lock_guard<std::mutex> lock(s_mutex);
                 SyncGenerationLocked(base);
+                uint32_t repairing = Repair::Clients(s_host_now);
+                s_host_link.SetRepairing(repairing);
+                // The engine waits for its partner, client 1, by itself. Taken over as when that machine is lost.
+                if ((repairing & (1u << 1)) != 0 && s_start_done)
+                    s_takeover.store(true, std::memory_order_release);
                 pause = s_host_link.ShouldWait(s_host_now);
                 start_done = s_start_done;
                 host_end = s_host_link.end();

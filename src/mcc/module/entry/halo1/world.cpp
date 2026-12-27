@@ -193,9 +193,14 @@ namespace Halo1::Entry::World {
     }
 
     void Steer(uintptr_t base, const int32_t units[4]) {
+        // The control block names the unit twice. With only one of them set, a player whose body in this world is another one
+        // than before (they died, or have another seat) stands still, or the game crashes on the old handle.
+        auto body = reinterpret_cast<ControlUnitFn>(base + OFFSET_HALO1_PF_CONTROL_BODY);
         auto steer = reinterpret_cast<ControlUnitFn>(base + OFFSET_HALO1_PF_CONTROL_UNIT);
-        for (int slot = 0; slot < 4; ++slot)
+        for (int slot = 0; slot < 4; ++slot) {
+            body(slot, units[slot]);
             steer(slot, units[slot]);
+        }
     }
 
     bool Borrowed() {

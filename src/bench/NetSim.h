@@ -19,13 +19,15 @@
 // Bench only: makes a copy's outgoing UDP traffic behave like an internet line. Off until Set is called.
 namespace AlphaRing::Bench::NetSim {
     struct Settings {
-        int delay = 0;  // ms, one way: with the same value on both ends the round trip is twice this
-        int jitter = 0; // ms, added at random, so packets can overtake each other
-        double loss = 0; // percent
+        int delay = 0;    // ms, one way: with the same value on both ends the round trip is twice this
+        int jitter = 0;   // ms, added at random, so packets can overtake each other
+        double loss = 0;  // percent
+        int up = 0;       // kbit/s, 0 = no limit
+        int buffer = 200; // ms of traffic the router holds before it drops
     };
 
     struct Counters {
-        std::atomic<uint64_t> sent{0}, dropped{0}, delayed{0}, untouched{0}; // untouched: overlapped sends, which it can't hold back
+        std::atomic<uint64_t> sent{0}, dropped{0}, delayed{0}, untouched{0}, full{0}, bytes{0}; // untouched: overlapped sends, which it can't hold back
     };
 
     using SendFn = decltype(&sendto);
@@ -37,7 +39,8 @@ namespace AlphaRing::Bench::NetSim {
         void Set(const Settings& settings) {
             std::lock_guard<std::mutex> lock(mutex_);
             settings_ = settings;
-            on_.store(settings.delay > 0 || settings.jitter > 0 || settings.loss > 0, std::memory_order_release);
+            free_ = Clock::time_point{};
+            on_.store(settings.delay > 0 || settings.jitter > 0 || settings.loss > 0 || settings.up > 0, std::memory_order_release);
         }
 
         Settings Get() {
@@ -63,13 +66,26 @@ namespace AlphaRing::Bench::NetSim {
             std::memcpy(&packet.to, to, static_cast<size_t>(to_len));
             {
                 std::lock_guard<std::mutex> lock(mutex_);
+                auto due = Clock::now();
+                if (settings_.up > 0) {
+                    const auto now = due;
+                    const auto start = free_ > now ? free_ : now;
+                    if (start - now > std::chrono::milliseconds(settings_.buffer)) {
+                        ++counters.full;
+                        return;
+                    }
+                    // 28 bytes = IP + UDP header.
+                    const double ms = static_cast<double>(packet.data.size() + 28) * 8.0 / settings_.up;
+                    free_ = start + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(ms));
+                    due = free_;
+                }
                 if (std::uniform_real_distribution<double>(0, 100)(random_) < settings_.loss) {
                     ++counters.dropped;
                     return;
                 }
                 const int wait = settings_.delay +
                                  (settings_.jitter > 0 ? std::uniform_int_distribution<int>(0, settings_.jitter)(random_) : 0);
-                queue_.emplace(Clock::now() + std::chrono::milliseconds(wait), std::move(packet));
+                queue_.emplace(due + std::chrono::milliseconds(wait), std::move(packet));
                 ++counters.delayed;
                 if (!running_) {
                     running_ = true;
@@ -117,6 +133,7 @@ namespace AlphaRing::Bench::NetSim {
         std::multimap<Clock::time_point, Packet> queue_;
         std::minstd_rand random_{std::random_device{}()};
         Settings settings_;
+        Clock::time_point free_{};
         std::atomic<bool> on_{false};
         bool running_ = false;
     };

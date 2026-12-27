@@ -14,7 +14,7 @@ scratch\bench\bench.ps1 down                # stops only what `up` started
 ```
 
 Run the scripts with `powershell -NoProfile -ExecutionPolicy Bypass -File`. `up` installs `build\WTSAPI32.dll` into the bench copies only,
-so the loop is: `scratch\build.cmd` (builds and runs the tests), `down`, `up`. Logs: `scratch\bench\inst\N\MCC\Binaries\Win64\alpha_ring_info.log`, overwritten at every start.
+so the loop is: `scratch\build.cmd` (builds and runs the tests), `down`, `up`. Logs: `scratch\bench\inst\N\MCC\Binaries\Win64\alpha_ring_info.log`; the last five starts are kept as `alpha_ring_info.1.log` (the newest) to `.5.log`.
 
 ## Commands inside the game
 `src/bench/Bench.cpp` listens on 127.0.0.1:47700+N, one text command per line, one JSON line back. Commands run on the game thread.
@@ -57,8 +57,10 @@ swallows a button after an exit; "nobody was seated" at tick -1 only means the m
 `out` starts from the menu, `mod=1` is the first Workshop mod (`mod=0` the stock campaign when mods are there), `expect=start` for cases in which the mission has to begin from its start. `coop count=N` on one client, sent in the menu, makes it unable to take the save.
 `resume_drift.py` lets a client drift while the host waits, `fresh4.ps1` starts the copies afresh several times, `stacks.py PID` shows where the threads of a stuck copy are. Fields that differ in equal worlds are listed in `ckpt_noise.py`.
 
+**A slow upload:** `net.py up=2000 buffer=200` limits what a copy sends (kbit/s, and the ms its router holds before it drops packets); `net` shows `full` (lost that way) and `bytes`. `slowline.py up=5000,2000` does it for the host only and prints how long repairs take and who stands still.
+
 **Drifts and repairs:** `repair.py` makes copies drift (`cases=seed,erase,hostsave,clientsave,both,reload,restart`) and compares the whole worlds afterwards; `passes.py` finds the first field in which a repaired copy differs again; `edge.py`, `nextrepair.py` and `aim.py` test
-rare moments. A copy that was just repaired several times waits longer before the next repair, so leave a minute between long runs. `h1` shows `repairs` and `holding` under `link`.
+rare moments. `respawned.py repair|resume` checks a player whose body differs between the two worlds, `ctl.py` the two handles behind that. A copy that was just repaired several times waits longer before the next repair, so leave a minute between long runs. `h1` shows `repairs` and `holding` under `link`.
 
 **Missions with 3-4 players on one screen:** `regroup.py` plays mission openings on copies that are not connected (`bench.ps1 up -Count 3 -NoJoin`), one mission per copy side by side, and prints how far each player is from the nearest other one.
 ```

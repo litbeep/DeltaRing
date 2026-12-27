@@ -177,8 +177,9 @@ static void TestCleanTransfer() {
 
     CHECK(client.complete());
     CHECK(!client.refused());
-    CHECK(finished_at < 1600);
+    CHECK(finished_at < 2500); // 1.6 s at full speed, plus the slow start
     CHECK(client.received() == client.expected());
+    CHECK(client.progress() == finished_at);
     CHECK(client.data() == snap->data);
     CHECK(std::memcmp(&client.info(), &snap->info, sizeof(WL::Info)) == 0);
     (void)kHostId;
@@ -832,6 +833,250 @@ static void TestNonceExpectedZero() {
     CHECK(client.data() == snap->data);
 }
 
+struct BottleneckPacket {
+    double deliver_at = 0.0;
+    double sent_at = 0.0;
+    int kind = 0; // 0 = world link, 1 = tick
+    uint64_t to = 0;
+    std::vector<uint8_t> bytes;
+};
+
+struct BottleneckResult {
+    const char* name = "";
+    int clients = 0;
+    int completed = 0;
+    uint64_t done_ms = 0;
+    uint64_t limit_ms = 0;
+    double tick_p95_ms = 0.0;
+    double tick_max_ms = 0.0;
+    uint64_t ticks_sent = 0;
+    uint64_t ticks_lost = 0;
+    double tick_loss_pct = 0.0;
+    uint64_t wl_sent = 0;
+    uint64_t wl_lost = 0;
+};
+
+static BottleneckResult RunBottleneckCase(const char* name, int num_clients, double rate_kbps,
+                                          double drop_prob, double jitter_ms, uint64_t limit_ms, uint32_t seed,
+                                          bool yields) {
+    constexpr size_t kSize = 700000;
+    constexpr double kOneWayMs = 40.0;
+    constexpr double kBufferMs = 200.0;
+    constexpr double kTickIntervalMs = 1000.0 / 90.0;
+    constexpr double kBgIntervalMs = 1000.0 / (900000.0 / 8.0 / 200.0);
+
+    auto snap = MakeSnapshot(1000, kSize, 0, seed * 17u + 3u);
+    WL::Host host(WL::kMagic, yields);
+    WL::Client clients[3];
+    for (int i = 0; i < num_clients; ++i)
+        clients[i].Start(static_cast<uint8_t>(i + 1), 0x1000u + static_cast<uint32_t>(i), 1, 900, 0);
+
+    std::mt19937 rng(seed);
+    std::uniform_real_distribution<double> uni(0.0, 1.0);
+    auto way = [&] { return kOneWayMs + (jitter_ms > 0.0 ? uni(rng) * jitter_ms : 0.0); };
+
+    double busy_until = 0.0;
+    std::vector<BottleneckPacket> forward;
+    std::vector<BottleneckPacket> back;
+    std::vector<double> tick_delays;
+    uint64_t ticks_sent = 0;
+    uint64_t ticks_lost = 0;
+    uint64_t wl_sent = 0;
+    uint64_t wl_lost = 0;
+
+    auto send_forward = [&](double now_ms, int kind, uint64_t to, const void* data, int size) {
+        if (kind == 1)
+            ++ticks_sent;
+        else if (kind == 0)
+            ++wl_sent;
+
+        if (drop_prob > 0.0 && uni(rng) < drop_prob) {
+            if (kind == 1)
+                ++ticks_lost;
+            else if (kind == 0)
+                ++wl_lost;
+            return;
+        }
+
+        double deliver_at = now_ms + way();
+        if (rate_kbps > 0.0) {
+            double bytes_per_ms = rate_kbps / 8.0;
+            double tx_ms = static_cast<double>(size) / bytes_per_ms;
+            double start = (std::max)(now_ms, busy_until);
+            double wait = start - now_ms;
+            if (wait + tx_ms > kBufferMs) {
+                if (kind == 1)
+                    ++ticks_lost;
+                else if (kind == 0)
+                    ++wl_lost;
+                return;
+            }
+            busy_until = start + tx_ms;
+            deliver_at = busy_until + way();
+        }
+
+        BottleneckPacket pkt;
+        pkt.deliver_at = deliver_at;
+        pkt.sent_at = now_ms;
+        pkt.kind = kind;
+        pkt.to = to;
+        if (data && size > 0) {
+            const auto* raw = static_cast<const uint8_t*>(data);
+            pkt.bytes.assign(raw, raw + size);
+        }
+        forward.push_back(std::move(pkt));
+    };
+
+    double next_tick = 0.0;
+    double next_bg = 0.0;
+    bool provided = false;
+    uint64_t done_ms = limit_ms;
+
+    for (uint64_t now = 0; now <= limit_ms; ++now) {
+        double now_ms = static_cast<double>(now);
+
+        // Deliver return Wants (delay only).
+        size_t w = 0;
+        for (size_t i = 0; i < back.size(); ++i) {
+            if (now % 16 == 0 && back[i].deliver_at <= now_ms) {
+                int c = static_cast<int>(back[i].to);
+                host.OnPacket(static_cast<uint64_t>(c + 1), c, 0x1000u + static_cast<uint32_t>(c - 1),
+                              back[i].bytes.data(), back[i].bytes.size(), now);
+            } else {
+                if (w != i)
+                    back[w] = std::move(back[i]);
+                ++w;
+            }
+        }
+        back.resize(w);
+
+        // Deliver forward packets.
+        w = 0;
+        for (size_t i = 0; i < forward.size(); ++i) {
+            if (forward[i].deliver_at <= now_ms && (forward[i].kind != 0 || now % 16 == 7)) {
+                if (forward[i].kind == 1) {
+                    tick_delays.push_back(forward[i].deliver_at - forward[i].sent_at);
+                } else if (forward[i].kind == 0) {
+                    int c = static_cast<int>(forward[i].to) - 1;
+                    clients[c].OnPacket(forward[i].bytes.data(), forward[i].bytes.size(), now);
+                }
+            } else {
+                if (w != i)
+                    forward[w] = std::move(forward[i]);
+                ++w;
+            }
+        }
+        forward.resize(w);
+
+        // Background gameplay traffic sharing the host's upload line.
+        while (next_tick <= now_ms) {
+            send_forward(now_ms, 1, 0, nullptr, 1100);
+            next_tick += kTickIntervalMs;
+        }
+        while (next_bg <= now_ms) {
+            send_forward(now_ms, 2, 0, nullptr, 200);
+            next_bg += kBgIntervalMs;
+        }
+
+        if (now % 16 == 0) {
+            for (int i = 0; i < num_clients; ++i) {
+                clients[i].Service(now, [&](const void* data, int size) {
+                    if (drop_prob > 0.0 && uni(rng) < drop_prob)
+                        return;
+                    BottleneckPacket pkt;
+                    pkt.deliver_at = now_ms + way();
+                    pkt.sent_at = now_ms;
+                    pkt.kind = 0;
+                    pkt.to = static_cast<uint64_t>(i + 1);
+                    const auto* raw = static_cast<const uint8_t*>(data);
+                    pkt.bytes.assign(raw, raw + size);
+                    back.push_back(std::move(pkt));
+                });
+            }
+            if (!provided && host.Wanted(now)) {
+                host.Provide(snap, now);
+                provided = true;
+            }
+            host.Service(now, [&](uint64_t to, const void* data, int size) {
+                send_forward(now_ms, 0, to - 1, data, size);
+            });
+        }
+
+        int done_count = 0;
+        for (int i = 0; i < num_clients; ++i) {
+            if (clients[i].complete())
+                ++done_count;
+        }
+        if (done_count == num_clients) {
+            done_ms = now;
+            break;
+        }
+    }
+
+    BottleneckResult res;
+    res.name = name;
+    res.clients = num_clients;
+    res.done_ms = done_ms;
+    res.limit_ms = limit_ms;
+    res.ticks_sent = ticks_sent;
+    res.ticks_lost = ticks_lost;
+    res.wl_sent = wl_sent;
+    res.wl_lost = wl_lost;
+    res.tick_loss_pct = ticks_sent > 0 ? (static_cast<double>(ticks_lost) * 100.0 / static_cast<double>(ticks_sent)) : 0.0;
+    if (!tick_delays.empty()) {
+        std::sort(tick_delays.begin(), tick_delays.end());
+        size_t idx = (tick_delays.size() - 1) * 95 / 100;
+        res.tick_p95_ms = tick_delays[idx];
+        res.tick_max_ms = tick_delays.back();
+    }
+    for (int i = 0; i < num_clients; ++i) {
+        if (clients[i].complete()) {
+            CHECK(clients[i].data() == snap->data);
+            ++res.completed;
+        }
+    }
+
+    std::printf("%s: done=%llu/%llums clients=%d/%d tick_p95=%.1fms tick_max=%.1fms tick_loss=%.2f%% (%llu/%llu) wl_loss=%llu/%llu\n",
+                res.name,
+                static_cast<unsigned long long>(res.done_ms),
+                static_cast<unsigned long long>(res.limit_ms),
+                res.completed, res.clients,
+                res.tick_p95_ms, res.tick_max_ms,
+                res.tick_loss_pct,
+                static_cast<unsigned long long>(res.ticks_lost),
+                static_cast<unsigned long long>(res.ticks_sent),
+                static_cast<unsigned long long>(res.wl_lost),
+                static_cast<unsigned long long>(res.wl_sent));
+    return res;
+}
+
+static void TestBottlenecks() {
+    struct Case { const char* name; int clients; double kbps, loss, jitter; uint64_t limit_ms; bool ticks; bool yields = true; };
+    const Case cases[] = {
+        {"10 Mbit/s", 1, 10000, 0, 0, 3500, true},
+        {"3 Mbit/s", 1, 3000, 0, 0, 12000, true},
+        {"3 Mbit/s, 3 clients", 3, 3000, 0, 0, 30000, true},
+        {"2.2 Mbit/s", 1, 2200, 0, 0, 25000, true},
+        {"5 % loss", 1, 0, 0.05, 0, 5000, false},
+        // A line that only jitters is no slow line.
+        {"10 Mbit/s, jitter 30", 1, 10000, 0, 30, 4000, false},
+        {"10 Mbit/s, jitter 80", 1, 10000, 0.02, 80, 6000, false},
+        {"10 Mbit/s, jitter 80, 3 clients", 3, 10000, 0.02, 80, 10000, false},
+        {"3 Mbit/s, jitter 30", 1, 3000, 0, 30, 15000, false},
+        // Everybody waits for a save to resume: faster, whatever that does to the ticks.
+        {"3 Mbit/s, 3 clients, resume", 3, 3000, 0, 0, 14000, false, false},
+    };
+    bool good = true;
+    for (const Case& c : cases) {
+        const uint32_t seeds = c.loss > 0.0 || c.jitter > 0.0 ? 3 : 1;
+        for (uint32_t seed = 1; seed <= seeds; ++seed) {
+            auto r = RunBottleneckCase(c.name, c.clients, c.kbps, c.loss, c.jitter, c.limit_ms, seed, c.yields);
+            good = good && r.completed == r.clients && (!c.ticks || (r.tick_p95_ms < 190.0 && r.tick_loss_pct <= 2.0));
+        }
+    }
+    CHECK(good);
+}
+
 int main() {
     TestCleanTransfer();
     TestLossyTransfer();
@@ -852,6 +1097,7 @@ int main() {
     TestRefuseAfterCompleteAndHostReset();
     TestDifferentMagicsIgnored();
     TestNonceExpectedZero();
+    TestBottlenecks();
     std::puts("world_link_test: PASS");
     return 0;
 }

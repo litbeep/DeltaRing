@@ -79,6 +79,11 @@ It is lockstep: machines exchange only inputs ("ticks", 30 per second), and ever
 
 Simulated, 40 s late join: caught up in 1 to 5 s with up to 5 % packet loss and 40 to 300 ms round trip, then 7 to 33 kB/s per machine.
 
+**Upload the host needs** (measured with four machines, 80 ms round trip): 1.7 Mbit/s for play alone. About 0.7 of that is the engine's own channel to client 1, which ends when the host takes over from the engine (see "When a machine drops out").
+
+**The way to the other PCs** (read, not run over the internet): MCC sends through `simplenetworklibrary-x64-release.dll` (WebRTC data channels, STUN and TURN). LAN and online sessions share the send function (`0xE9FA4` there; MCC's check before it is `0x474244`), with the same size limits and the channel
+as a plain number. Only the way a connection is set up differs.
+
 MCC's `network_send` is the unreliable call (at most 1196 bytes), `network_send_direct` the reliable one (at most 15360). The last argument of all three calls is a channel number; the engine uses 1002 and 1009, MCC 103.
 Packets on a channel nobody reads pile up in memory, so the mod only sends to machines that spoke first.
 
@@ -86,14 +91,18 @@ Packets on a channel nobody reads pile up in memory, so the mod only sends to ma
 A client whose random seed differs from the host's never gets back by itself; loading a checkpoint doesn't help either, because the seed isn't in it. So it takes over the host's world:
 
 1. It stops simulating, keeps the ticks that arrive, and asks the host (notice on screen: "Out of sync with the host. Repairing...").
-2. The host copies its state (6 MB), the last checkpoint and the values below at the start of a frame, packs them with Windows' own compressor and sends them in small pieces on channel 1102, 400 KB/s for all clients together. It doesn't stop.
+2. The host copies its state (6 MB), the last checkpoint and the values below at the start of a frame, packs them with Windows' own compressor and sends them in small pieces on channel 1102, at most 400 KB/s for all clients together. It plays on with the others. In the first second after a start or restart it waits: nobody has a body yet.
 3. The client puts its own part back in, loads the world as if it were a checkpoint, throws away the ticks before it and plays the rest quickly ("Back in sync.").
 
 - **The machine's own part of the state:** machine id (save header +312, game globals +24), who its players are (player record +27 and +132 to 207, first 232 bytes of the local player globals), aim, chosen weapon and grenade (596 bytes at `*(0x2D8FE70)`).
+- **A slow upload:** each client's pieces have their own speed. It grows until they arrive later than the line's own delay explains, then falls to half of what arrived, so the ticks don't wait behind them. With 2 Mbit/s one client is back after 5 to 7 s, and the others stand still for 0.2 s at most.
+  The host doesn't wait for a client under repair, and its player stands still meanwhile. Only when all clients are being repaired does the host wait for them. The first repair of client 1 makes the host take over from the engine, which would wait for it.
+- **The body a player steers** is named twice in the player control block (`+0x170` by `0xA9AC24`, `+0x10` by `0xA9AB60`), and the engine always sets both. With only the first set, a player whose body in the loaded world is another one stood still, or the game crashed a frame later (`0xB0D682`). Resuming had the same fault.
+- **The death counter** (`players` +0x6FE) isn't repaired: the engine keeps the higher count across every load (`0xBBBBA8`, from `0x29AF290`, outside the state). A player who died only on the drifted machine keeps that death there. The seeds stayed equal; what else reads the counter in the campaign wasn't checked.
 - **Outside the state, but the simulation uses it:** the random seed; the requests for save, load and restart (`0x2B23700`); the end tick of sounds started by scripts, kept in the sound tags (+144, handle +148); the number of the last object search (`0x1C4216C`), which objects remember.
 - **State ticks** (1 level section, 5 save, 7 load, 9 restart, 10 menu level) only go away when the client's own world asks for the same. After a drift it may not: the client gets repaired, and while it can't be, saves are dropped and the others followed. Otherwise everybody would freeze.
 - **Missions:** halo1.dll stays loaded from one to the next, and nothing in the stream says that one ended. A new one is noticed by the map name in the save header. If the host is already in a mission the client has never been in, the client ends its own and is repaired in the next one.
-- **Giving up:** after 8 s without the host's world the client plays on out of step and tries again after 10 s, then 20 s, up to a minute ("Out of sync with the host. Restart the mission to fix it."). Three repairs in a row are quick (3 s apart), then the same growing wait.
+- **Giving up:** when nothing has arrived for 8 s, or after 30 s in all, the client plays on out of step and tries again after 10 s, then 20 s, up to a minute ("Out of sync with the host. Restart the mission to fix it."). Three repairs in a row are quick (3 s apart), then the same growing wait.
 - **Log:** `[DR]` lines on both sides; `[DR] applied T=...` is a finished repair.
 - **Not covered:** plain two-player co-op (engine's own channel, no check there); differences that never reach the random numbers.
 

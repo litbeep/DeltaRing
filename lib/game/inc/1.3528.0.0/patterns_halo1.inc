@@ -477,6 +477,9 @@ const OffsetPatterns kHalo1Patterns[] = {
     {&OFFSET_HALO1_PF_CONTROL_UNIT, 0xa9ac24, Code, {
         At("48 83 EC 28 44 8B C2 83 F9 FF 74 ?? 48 63 C1 48 6B C8 38", 0x0),
         Rel("E8 ?? ?? ?? ?? 83 8C BD C8 00 00 00 FF 48 8B 5C 24 30 48 8B 6C 24 38", 0x1, 0x5, 0x0)}},
+    {&OFFSET_HALO1_PF_CONTROL_BODY, 0xa9ab60, Code, {
+        At("48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 83 CD FF 8B DA", 0x0),
+        Rel("E8 ?? ?? ?? ?? 83 4C BD 14 FF 48 8B 5C 24 30 48 8B 6C 24 38", 0x1, 0x5, 0x0)}},
     {&OFFSET_HALO1_PV_PLAYER_CONTROL, 0x2d8fe70, Data, {
         Rel("4C 8B 35 ?? ?? ?? ?? 44 8B E1 48 63 DA 45 8B EF 89 4C 24 3C", 0x3, 0x7, 0x0),
         Rel("48 6B C8 38 48 8B 05 ?? ?? ?? ?? 48 05 7C 01 00 00 48 03 C1", 0x7, 0xb, 0x0)}},

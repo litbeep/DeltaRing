@@ -1,4 +1,5 @@
 #include "Log.h"
+#include "KeepLogs.h"
 
 #include "spdlog.h"
 #include "sinks/stdout_color_sinks.h"
@@ -187,6 +188,7 @@ namespace AlphaRing::Log {
         // antivirus lock); logging then carries on without the file.
         bool file_logging = false;
         try {
+            KeepOldLog(LogFilePath(), 5);
             sinks.push_back(std::make_shared<spdlog::sinks::basic_file_sink_mt>(LogFilePath(), true));
             file_logging = true;
         } catch (const std::exception& e) {
