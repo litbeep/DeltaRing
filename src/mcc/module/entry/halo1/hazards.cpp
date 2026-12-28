@@ -71,6 +71,8 @@ namespace Halo1::Entry::Hazards {
         __int64 module = entry_object_in_trigger.m_target - entry_object_in_trigger.m_offset;
         char result = original(volume, object);
         if (!t_in_script_test || t_in_objects_test) return result;
+        bool race = false;
+        if (Race::Test(module, volume, object, &race)) return race ? 1 : 0;
         Regroup::Party party = Regroup::Extras(module);
         if (party.count == 0 || object != party.anchor) return result;
         if (IgnoredVolume(module, volume)) return result;
@@ -154,11 +156,10 @@ namespace Halo1::Entry::Hazards {
         if (Regroup::Records(module) >= 3) {
             int kart = Regroup::Kart(module);
             if (kart != -1 && object == kart) {
-                int spare = Regroup::SpareKart(module, kart);
-                if (spare != -1) {
-                    original(spare, scale, ticks);
-                    LOG_INFO("[HZ] set_scale {} ticks {} reached spare kart", scale, ticks);
-                }
+                Regroup::Karts spares = Regroup::SpareKarts(module, kart);
+                for (int s = 0; s < spares.count; ++s) original(spares.handle[s], scale, ticks);
+                if (spares.count > 0)
+                    LOG_INFO("[HZ] set_scale {} ticks {} reached {} spare kart(s)", scale, ticks, spares.count);
             }
         }
     }

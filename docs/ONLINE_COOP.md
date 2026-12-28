@@ -184,7 +184,7 @@ about 7 units apart, as the script wants.
 Scripts hurt players one by one: `(if (volume_test_objects V (player1)) (damage_object E (player1)))`. In all of Cursed Halo's and the stock maps, testing player 2 (the anchor) alone against a volume always means a hazard.
 - **Volume test of the anchor alone** (`0xC572B0`, `0xB721CC` from the script function `0xB19384`): true when the anchor or an extra is inside; who was is remembered for this tick. `water` and `lava` are left to `regroup.cpp`.
 - **`damage_object` on the anchor** (`0xC58310`): hurts those who were inside; without such a test in the same tick (the generators) the anchor and all extras.
-- **`object_set_scale`** (`0xB3BF34`) and **`unit_set_maximum_vitality`** (`0xC58478`) on the anchor reach the extras, and scaling `kart14` the second kart.
+- **`object_set_scale`** (`0xB3BF34`) and **`unit_set_maximum_vitality`** (`0xC58478`) on the anchor reach the extras, and scaling `kart14` the added karts.
 - The bench's `hs` line runs outside the tick: things dropped by somebody it kills with `damage_object` lie up to 0.0004 apart on host and clients, also without this code. Not so when the map's own script does it.
 
 ## Workshop campaigns need Halo CE multiplayer installed
@@ -203,9 +203,12 @@ For any map whose name starts with `ugc://` the Anniversary engine loads the mul
 Every machine needs the same version of the mod. Its maps are ordinary Halo CE maps, so all of the above applies. Read from its 17 maps, and measured:
 - Each map has about 110 more scripts than the stock one. The special moves switch themselves off in co-op, and the Twitch effects only run when an outside program sets a number in the game's memory; on one machine only, that would break the co-op.
 - No script takes anything from the PC it runs on into the simulation. `sound_impulse_time` uses durations stored in the map (all 1833 in one map compared), not the language or sound settings. The first mission's tutorial waits for a button on the local PC, but co-op skips it.
-- **Kart races** (c30, c31, c33-c36, between The Library and Two Betrayals): the maps give two players one kart with two seats (`kart14`). With 3-4 players the mod puts a second one beside or behind it, on level ground with nothing in between, when the script seats the
-  players: player 3 drives, player 4 rides along. It has no scenario name, which is how it is found again, so checkpoints need no handling. If it is empty and nobody on foot is within 15 units, it comes to the first player on foot, for who respawns or drove it into the water.
-  Water and lava kill everybody, every time (the scripts: two players, once each). Only `kart14` counts for the race's laps and result, and item boxes only work for it.
+- **Kart races** (c30, c31, c33-c36, between The Library and Two Betrayals): the maps give two players one kart with two seats (`kart14`). The mod adds a kart for every two players after those (one with 3-4 players, three with 7-8) beside or behind it, on level ground with nothing in between, when the script seats the
+  players; if the grid is full, around the karts it added before. The first of each two drives, the other rides along. These karts have no scenario name, which is how they are found again, so checkpoints need no handling. An empty one serves two players on foot within 15 units; if nobody is, it comes to players on foot who have none, for who respawns or drove it into the water.
+  Water and lava kill everybody, every time (the scripts: two players, once each). Item boxes only work for `kart14`.
+- **Laps and results in those races** (`src/mcc/module/entry/halo1/race.cpp`, from 3 players): the scripts count checkpoints for `kart14` only (`arp14`; volumes `$const_checkpoint00` to `04`). The mod counts them for every player kart, each on its own, and answers the script's test of
+  `kart14` with "is the furthest player kart ahead of `arp14`?". So the best player kart gives the lap, the place and the end of the race, a lapped or parked kart adds nothing, and the closing camera (`0xBE3F28`) shows the kart that finished. A kart that is new, or was brought to somebody on foot, takes over the progress of the
+  nearest kart with a player in it. The counts are in the values of the last 8 of the 1024 `hs globals` records (`0x1C403A8`; 467 of the game's come first, then the map's, about 555 in all): part of the game state, so checkpoints, Resume and repairs carry them.
 
 ## Halo 2 (read; one failed run)
 

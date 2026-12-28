@@ -72,10 +72,22 @@ namespace Halo1::Entry {
             int unit[kPlayers - 2], index[kPlayers - 2];
         };
 
+        struct Karts {
+            int count = 0;
+            int handle[(kPlayers - 1) / 2];
+        };
+
+        struct Point {
+            float x, y, z;
+        };
+
         int Records(__int64 module);
+        int Unit(__int64 module, int index);
+        int Vehicle(__int64 module, int unit);
+        Point Origin(__int64 module, int object);
         Party Extras(__int64 module);
         int Kart(__int64 module);
-        int SpareKart(__int64 module, int kart);
+        Karts SpareKarts(__int64 module, int kart);
         const char* VolumeName(__int64 module, short volume);
         char* TagBlock(__int64 module, int address);
 
@@ -83,6 +95,12 @@ namespace Halo1::Entry {
         bool StartSpot(__int64 module, int player, int participants, short start, float spot[4]);
         void Settle(__int64 module, int player); // once that player has a body
         void Update(__int64 module);             // each tick
+    }
+
+    namespace Race { // added karts count in Cursed Halo's races (race.cpp)
+        void Update(__int64 module);
+        void Forget(__int64 module, int kart);
+        bool Test(__int64 module, short volume, int object, bool* result);
     }
 
     namespace ReversePistol { // weapons\reverse\reverse look flip without profile save (reversepistol.cpp)

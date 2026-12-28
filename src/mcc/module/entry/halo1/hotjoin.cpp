@@ -186,6 +186,7 @@ namespace Halo1::Entry::HotJoin {
         if (s_active) Update(module);
         Dropout::Before(module);
         Regroup::Update(module);
+        Race::Update(module);
         ReversePistol::Update(module);
         ((players_update_t)entry_update.m_pOriginal)(state);
         Dropout::After(module);

@@ -572,4 +572,9 @@ const OffsetPatterns kHalo1Patterns[] = {
         At("48 89 5C 24 10 48 89 6C 24 18 56 57 41 54 41 56 41 57 48 83 EC 30 45 33 E4", 0x0)}},
     {&OFFSET_HALO1_PF_UNIT_HEALTH, 0xc58700, Code, {
         At("48 83 EC 28 83 CA FF E8 ?? ?? ?? ?? F3 0F 10 05 ?? ?? ?? ?? 48 85 C0 74 ?? F6 80 C2 00 00 00 04 74 ?? 0F 57 C0 EB ?? F3 0F 10 80 9C 00 00 00", 0x0)}},
+    {&OFFSET_HALO1_PV_HS_GLOBALS, 0x1c403a8, Data, {
+        Rel("48 8B 15 ?? ?? ?? ?? 8B CB 81 E1 FF 7F 00 00 0F BA E3 0F 8D 81 D3 01 00 00", 0x3, 0x7, 0x0),
+        Rel("48 8B 3D ?? ?? ?? ?? C6 40 24 00 EB 1B 0F BF D3", 0x3, 0x7, 0x0)}},
+    {&OFFSET_HALO1_PF_CAMERA_SET, 0xbe3f28, Code, {
+        At("48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B 05 ?? ?? ?? ?? 0F B7 F2 33 D2 41 8B F8 44 8B CA 4C 63 90 F4 04 00 00", 0x0)}},
 };

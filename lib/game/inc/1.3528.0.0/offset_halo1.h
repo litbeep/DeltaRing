@@ -226,3 +226,7 @@ DefOffset(OFFSET_HALO1_PF_SCRIPT_MAX_VITALITY, 0xC58478) // int64 (int unit, flo
 // Scripts waiting for a lost player (halo1/dropout.cpp)
 DefOffset(OFFSET_HALO1_PF_VEHICLE_TEST_SEAT_LIST, 0xB06C2C) // char (int vehicle, const char* seat, int list)
 DefOffset(OFFSET_HALO1_PF_UNIT_HEALTH, 0xC58700) // float (int unit) - -1 when unit is none
+
+// Karts in races (halo1/race.cpp)
+DefOffset(OFFSET_HALO1_PV_HS_GLOBALS, 0x1C403A8) // hs globals data array*, 8 bytes each: value at +4; the map's own come last
+DefOffset(OFFSET_HALO1_PF_CAMERA_SET, 0xBE3F28) // char (short point, short ticks, int object) - camera_set and camera_set_relative
