@@ -21,6 +21,11 @@ DefOffset(OFFSET_MCC_PF_RESUME_PRESSED, 0x32C57C) // int64 (menu*) - Resume was 
 DefOffset(OFFSET_MCC_PF_RESUME_CHECK, 0x4B1930) // bool (ui*, uint title) - whether it may start; tells the player why not
 DefOffset(OFFSET_MCC_PF_RESUME_BUILD, 0x4B170C) // int64 (ui*, int title, GUID* campaign) - puts the request together and launches it
 DefOffset(OFFSET_MCC_PF_CAMPAIGN_LAUNCH, 0x4B21E8) // int64 (ui*, request*) - see ResumeMenu.cpp
+DefOffset(OFFSET_MCC_PF_CAMPAIGN_START, 0x50E914) // int64 (screen*) - the mission screen's start: campaign* at +9328, uint16 mission at +9340; mcc/online/WorkshopContent.cpp has these five
+DefOffset(OFFSET_MCC_PF_SQUAD_HAS_CONTENT, 0x251354) // bool (party session*, ui*, vector<int>* content ids) - tells the player when somebody in the squad lacks one
+DefOffset(OFFSET_MCC_PF_HAS_CONTENT, 0x3C40C4) // bool (int game, int 0 campaign, 1 multiplayer) - this PC; offers to install what is missing
+DefOffset(OFFSET_MCC_PF_FIND_MAP, 0x209C4BC) // map* (maps*, GUID*) - 0 when unknown; the map's second virtual function is its game, 0 = Halo CE
+DefOffset(OFFSET_MCC_PV_LIBRARY, 0x3F66780) // object*: at +32 an object with maps* at +136
 DefOffset(OFFSET_MCC_PF_UI_DRAW, 0x65C220) // menus and loading screens (Scaleform): draws a frame, on the UI thread; mcc/MenuRenderLock.cpp has these nine
 DefOffset(OFFSET_MCC_PF_UI_SUBMIT, 0x890E08) // hands that frame to the graphics card, on a render thread
 DefOffset(OFFSET_MCC_PF_UI_SETUP, 0x890848) // prepares for the first frame, on a render thread

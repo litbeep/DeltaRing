@@ -61,6 +61,20 @@ const OffsetPatterns kMccPatterns[] = {
     {&OFFSET_MCC_PF_CAMPAIGN_LAUNCH, 0x4b21e8, Code, {
         At("48 8B C4 56 57 41 54 41 56 41 57 48 83 EC 50 48 C7 40 C8 FE FF FF FF 48 89 58 18 48 89 68 20 48 8B 05", 0x0),
         Rel("49 8B CE E8 ?? ?? ?? ?? 48 8B 4D F8 48 33 CC E8 ?? ?? ?? ?? 48 83 C4 70", 0x4, 0x8, 0x0)}},
+    {&OFFSET_MCC_PF_CAMPAIGN_START, 0x50e914, Code, {
+        At("48 8B C4 56 57 41 56 48 83 EC 60 48 C7 40 D8 FE FF FF FF 48 89 58 10 48 89 68 18 48 8B F1 33 FF", 0x0)}},
+    {&OFFSET_MCC_PF_SQUAD_HAS_CONTENT, 0x251354, Code, {
+        At("48 89 5C 24 20 55 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 70 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 45 F8", 0x0),
+        Rel("48 8B CB E8 ?? ?? ?? ?? 84 C0 0F 94 C3 48 8B 4D D8 48 85 C9", 0x4, 0x8, 0x0)}},
+    {&OFFSET_MCC_PF_HAS_CONTENT, 0x3c40c4, Code, {
+        At("48 83 EC 38 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 28 44 8B C2", 0x0),
+        Rel("E9 ?? ?? ?? ?? 66 44 39 43 06 75 ?? 0F B6 53 08 48 C1 E2 08 0F B6 43 09", 0x1, 0x5, 0x0)}},
+    {&OFFSET_MCC_PF_FIND_MAP, 0x209c4bc, Code, {
+        At("40 53 48 83 EC 20 48 83 64 24 30 00 48 8B D9 4C 8B C2 48 83 C1 08", 0x0),
+        Rel("E8 ?? ?? ?? ?? 48 8B C8 48 8B 10 FF 52 08 49 8B D7 48 8B CF", 0x1, 0x5, 0x0)}},
+    {&OFFSET_MCC_PV_LIBRARY, 0x3f66780, Data, {
+        Rel("48 83 65 88 00 48 8B 05 ?? ?? ?? ?? 4C 8B C7 48 8D 54 24 20", 0x8, 0xc, 0x0),
+        Rel("48 8B 05 ?? ?? ?? ?? 48 8B 58 18 48 8D 44 24 70 B9 04 00 00 00", 0x3, 0x7, 0x0)}},
     {&OFFSET_MCC_PF_UI_DRAW, 0x65c220, Code, {
         At("48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 48 48 C7 45 D8 FE FF FF FF 4C 8B EA", 0x0),
         Rel("E8 ?? ?? ?? ?? 48 8B 0F 48 8B 01 FF 50 68 84 DB 74 ?? 83 65 20 00", 0x1, 0x5, 0x0)}},

@@ -145,6 +145,7 @@ With just two machines and one player each, the mod's channel isn't used and the
 
 - **The engine's part.** Every machine runs `0x55C40` when it loses any other; it sets the exit byte `0x2EA32E9` and reason 8. The host ignores it, a client does while it still has the host. The host's tick recording also stops without its
   partner (`0x55E70`) and its flow byte waits for client 1's confirmations (`0x55F60`), so from the first loss on, or 5 s of silence, the host takes both over (`s_takeover`).
+- **The banner "Connection lost. You will be disconnected in N seconds"** comes from the engine's HUD script (event `uiConnectionTimeot`, fired by `0x3F2740` while the partner is silent; time 0 takes it off). The engine only sends the 0 when the partner answers again, so after a real loss the last number stayed on screen for good. `ClearLostBanner` in `online.cpp` sends it once the connection is gone.
 - **Same tick everywhere.** Only the host decides who is gone, and writes it into each tick (mask bits 8-11). `dropout.cpp` acts on that and on the simulation alone: it removes the body as hot join does, blocks the respawn, and when nobody else is alive
   it lets the body die instead, so that the game's own "everybody is dead" loads the checkpoint.
 - **A host that stood still** (loading, a hitch) doesn't blame the others: the time is added to their clocks, except for 1 s.
@@ -184,6 +185,16 @@ Scripts hurt players one by one: `(if (volume_test_objects V (player1)) (damage_
 - **`damage_object` on the anchor** (`0xC58310`): hurts those who were inside; without such a test in the same tick (the generators) the anchor and all extras.
 - **`object_set_scale`** (`0xB3BF34`) and **`unit_set_maximum_vitality`** (`0xC58478`) on the anchor reach the extras, and scaling `kart14` the second kart.
 - The bench's `hs` line runs outside the tick: things dropped by somebody it kills with `damage_object` lie up to 0.0004 apart on host and clients, also without this code. Not so when the map's own script does it.
+
+## Workshop campaigns need Halo CE multiplayer installed
+For any map whose name starts with `ugc://` the Anniversary engine loads the multiplayer map `beavercreek` as a stand-in (`0x4143E0`, read). `halo1\maps\beavercreek.map` is only in Steam's multiplayer package (DLC 1080080, depot 976734); the campaign package (1064221) lacks it. Without it the loader thread (`0x4D7D20`) tries to read a file that isn't open, forever, and the PC stays on the loading screen (first internet test, 2026-12-27, client's dump). The mod asks for it before the launch (`src/mcc/online/WorkshopContent.cpp`).
+
+**The check** uses what MCC has (addresses in the MCC exe). It runs before the two ways to start a campaign: the mission screen (`0x50E914`) and Resume or a new campaign (`0x4B21E8`), only for Workshop maps whose game is Halo CE (`0x209C4BC` finds the map by its GUID):
+- Every squad member tells the others what is installed, without the mod: one bit per game and mode, `2 * game + (1 for multiplayer)`, at +16 of the member's record (`0x256520` fills it from Steam's DLC state). Measured on the bench: with 1080080 and depot 976734 taken out of one copy, the host sees 0x15 instead of 0x17 for it (`scratch/bench/content.py`).
+- `0x251354` (party, ui, list of map ids) checks all members against a list and shows MCC's own dialog `$DLG_PEER_CONTENT_NOT_INSTALLED`, then refuses to start. `0x4B21E8` (campaign launch, already hooked in `ResumeMenu.cpp`) calls it, but for a Workshop campaign MCC's own list holds only -1, which asks for the Workshop item alone. The mod calls it first with the id of a Halo CE multiplayer map (10 to 28 in the content table), which stands for the whole package.
+- `0x3C40C4(0, 1)` checks this PC itself and offers to install what is missing.
+- Only the host needs the mod for this. Log: `[WC]`. Not covered: custom games on Workshop maps, damaged files.
+- The bits say what Steam has installed, not whether the files are intact.
 
 ## Workshop campaigns: Cursed Halo Again (2962107814)
 - **The reverse pistol** (`src/mcc/module/entry/halo1/reversepistol.cpp`, also in split-screen and alone): the maps' `reverse_pistol_update` sets and saves player 1's look setting on every machine (`0xAE5B20`). The mod drops the call when it comes from that script (thread `+2`, `+4`), looks each tick

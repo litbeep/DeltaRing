@@ -7,6 +7,7 @@
 #include "mcc/module/entry/halo1/halo1.h"
 #include "mcc/online/CoopSave.h"
 #include "mcc/online/Roster.h"
+#include "mcc/online/WorkshopContent.h"
 #include "mcc/splitscreen/Splitscreen.h"
 #include "MinHook.h"
 #include "offset_mcc.h"
@@ -94,6 +95,8 @@ namespace MCC::Online::ResumeMenu {
         }
 
         DefDetourFunction(int64_t, __fastcall, CampaignLaunch, void* ui, uint8_t* request) {
+            if (!WorkshopContent::Ready(ui, s_launch ? s_launch->head.map : request + 24))
+                return 0;
             if (s_launch) {
                 const auto& head = s_launch->head;
                 std::memcpy(request, &head.skulls, sizeof(head.skulls));
