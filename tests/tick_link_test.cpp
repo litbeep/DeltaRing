@@ -560,28 +560,43 @@ static void TestMalformedPacketsAndIndexJump() {
     CHECK(!client.OnTicks(oversized.data(), oversized.size(), 100));
 
     // Truncated tick payload.
-    std::vector<uint8_t> truncated(sizeof(Link::Header) + sizeof(Link::Tick) - 1);
-    bad_hdr = good_hdr;
-    bad_hdr.ticks = 1;
-    std::memcpy(truncated.data(), &bad_hdr, sizeof(bad_hdr));
-    CHECK(!client.OnTicks(truncated.data(), truncated.size(), 100));
-
-    // An index range past the end of int, and a tick whose own index disagrees with the header (taken as a packet, but not as a tick).
-    std::vector<uint8_t> one(sizeof(Link::Header) + sizeof(Link::Tick));
-    bad_hdr = good_hdr;
-    bad_hdr.ticks = 1;
-    bad_hdr.first = INT32_MAX;
-    std::memcpy(one.data(), &bad_hdr, sizeof(bad_hdr));
-    CHECK(!client.OnTicks(one.data(), one.size(), 100));
     {
-        Link::Client other;
-        other.Reset(good_hdr.nonce, 1);
-        const Link::Tick wrong = MakeTick(2);
+        const Link::Tick t1 = MakeTick(1);
+        std::vector<uint8_t> valid(sizeof(Link::Header) + Link::kMaxEncodedTick);
+        size_t enc = Link::EncodeTick(t1, nullptr, valid.data() + sizeof(Link::Header),
+                                      Link::kMaxEncodedTick);
+        CHECK(enc > 1);
+        bad_hdr = good_hdr;
+        bad_hdr.ticks = 1;
         bad_hdr.first = 1;
-        std::memcpy(one.data(), &bad_hdr, sizeof(bad_hdr));
-        std::memcpy(one.data() + sizeof(bad_hdr), &wrong, sizeof(wrong));
-        CHECK(other.OnTicks(one.data(), one.size(), 100));
-        CHECK(other.next() == 1 && other.waiting() == 0);
+        std::memcpy(valid.data(), &bad_hdr, sizeof(bad_hdr));
+        CHECK(!client.OnTicks(valid.data(), sizeof(Link::Header) + enc - 1, 100));
+
+        // Extra trailing byte after a valid encoded tick.
+        valid[sizeof(Link::Header) + enc] = 0;
+        CHECK(!client.OnTicks(valid.data(), sizeof(Link::Header) + enc + 1, 100));
+
+        // Packet larger than kMaxPacket.
+        std::vector<uint8_t> too_big(Link::kMaxPacket + 1, 0);
+        std::memcpy(too_big.data(), &bad_hdr, sizeof(bad_hdr));
+        CHECK(!client.OnTicks(too_big.data(), too_big.size(), 100));
+
+        // Unused trailing bitmap bit set (bit >= kGroups).
+        std::vector<uint8_t> bad_bits(sizeof(Link::Header) + enc);
+        std::memcpy(bad_bits.data(), valid.data(), bad_bits.size());
+        bad_bits[sizeof(Link::Header) + Link::kGroupBytes - 1] |= 0x80;
+        CHECK(!client.OnTicks(bad_bits.data(), bad_bits.size(), 100));
+
+        // Nonzero group bit with mask byte 0.
+        uint8_t zero_mask[sizeof(Link::Header) + Link::kGroupBytes + 1]{};
+        std::memcpy(zero_mask, &bad_hdr, sizeof(bad_hdr));
+        zero_mask[sizeof(Link::Header)] = 1; // group 0 present, mask byte 0 follows
+        CHECK(!client.OnTicks(zero_mask, sizeof(zero_mask), 100));
+
+        // An index range past the end of int.
+        bad_hdr.first = INT32_MAX;
+        std::memcpy(valid.data(), &bad_hdr, sizeof(bad_hdr));
+        CHECK(!client.OnTicks(valid.data(), sizeof(Link::Header) + enc, 100));
     }
 
     CHECK(!client.started());
@@ -1348,21 +1363,21 @@ static void TestLeaving() {
 }
 
 static void TestVersion3RefusedAndSizes() {
-    static_assert(sizeof(Link::Tick) == 400, "Tick must be 400 bytes");
+    static_assert(sizeof(Link::Tick) == 784, "Tick must be 784 bytes");
     static_assert(sizeof(Link::Input) == 52, "Input must stay 52 bytes");
     static_assert(sizeof(Link::Ack) == 24, "Ack must stay 24 bytes");
     static_assert(sizeof(Link::Header) == 16, "Header must stay 16 bytes");
-    static_assert(Link::kVersion == 5, "kVersion must be 5");
+    static_assert(Link::kVersion == 7, "kVersion must be 7");
 
     Link::Host host;
-    Link::Ack v4_ack{Link::kMagic, 4, Link::kKindAck, 1, 3, 0x11223344u, 1, 1, 0, 0, 0};
-    CHECK(!host.OnAck(10, &v4_ack, sizeof(v4_ack), 3, 100));
+    Link::Ack v6_ack{Link::kMagic, 6, Link::kKindAck, 1, 3, 0x11223344u, 1, 1, 0, 0, 0};
+    CHECK(!host.OnAck(10, &v6_ack, sizeof(v6_ack), 3, 100));
     CHECK(!host.peer(1).connected);
 
     Link::Client client;
     client.Reset(0x11223344u, 1);
-    Link::Header v4_hdr{Link::kMagic, 4, Link::kKindTicks, 0, Link::kTicksStarted, 0x11223344u, 1};
-    CHECK(!client.OnTicks(&v4_hdr, sizeof(v4_hdr), 100));
+    Link::Header v6_hdr{Link::kMagic, 6, Link::kKindTicks, 0, Link::kTicksStarted, 0x11223344u, 1};
+    CHECK(!client.OnTicks(&v6_hdr, sizeof(v6_hdr), 100));
     CHECK(!client.started());
     CHECK(client.heard() == 0);
 }
@@ -1633,6 +1648,249 @@ static void TestSkipPress() {
     CHECK(!host.peer(kClient).ready);
 }
 
+static Link::Tick MakeRandomTick(std::mt19937& rng, int index, double nonzero_prob) {
+    Link::Tick t{};
+    uint8_t raw[sizeof(Link::Tick)]{};
+    std::uniform_real_distribution<double> prob(0.0, 1.0);
+    std::uniform_int_distribution<int> byte_dist(1, 255);
+    for (size_t i = 0; i < sizeof(raw); ++i) {
+        if (prob(rng) < nonzero_prob)
+            raw[i] = static_cast<uint8_t>(byte_dist(rng));
+    }
+    std::memcpy(&t, raw, sizeof(t));
+    t.index = index;
+    return t;
+}
+
+static void TestEncodeDecodeRoundTripAndMalformed() {
+    std::mt19937 rng(0xC0DEC0DEu);
+    uint8_t buf[Link::kMaxEncodedTick];
+    const double densities[] = {0.0, 0.02, 0.15, 0.5, 1.0};
+
+    for (double d : densities) {
+        for (int trial = 0; trial < 20; ++trial) {
+            Link::Tick a = MakeRandomTick(rng, trial * 3 + 1, d);
+            Link::Tick b = MakeRandomTick(rng, trial * 3 + 2, d);
+
+            size_t len_a = Link::EncodeTick(a, nullptr, buf, sizeof(buf));
+            CHECK(len_a > 0 && len_a <= Link::kMaxEncodedTick);
+            if (len_a > 1) {
+                uint8_t small_buf[Link::kMaxEncodedTick];
+                CHECK(Link::EncodeTick(a, nullptr, small_buf, len_a - 1) == 0);
+            }
+            Link::Tick out_a{};
+            CHECK(Link::DecodeTick(buf, len_a, nullptr, a.index, out_a) == len_a);
+            CHECK(std::memcmp(&out_a, &a, sizeof(Link::Tick)) == 0);
+
+            // Encoding ignores source index; DecodeTick restores the given index.
+            size_t len_b = Link::EncodeTick(b, &a, buf, sizeof(buf));
+            CHECK(len_b > 0 && len_b <= Link::kMaxEncodedTick);
+            Link::Tick out_b{};
+            CHECK(Link::DecodeTick(buf, len_b, &a, 999, out_b) == len_b);
+            Link::Tick expected_b = b;
+            expected_b.index = 999;
+            CHECK(std::memcmp(&out_b, &expected_b, sizeof(Link::Tick)) == 0);
+        }
+    }
+
+    // Every truncation of a valid multi-tick packet is refused with client state unchanged.
+    Link::Tick seq[3];
+    for (int i = 0; i < 3; ++i)
+        seq[i] = MakeRandomTick(rng, 10 + i, 0.08);
+    const Link::Tick* ptrs[3] = {&seq[0], &seq[1], &seq[2]};
+    uint8_t pkt[Link::kMaxPacket];
+    size_t payload = Link::EncodeTicks(ptrs, 3, pkt + sizeof(Link::Header),
+                                       Link::kMaxPacket - sizeof(Link::Header));
+    CHECK(payload > 0);
+    Link::Header h{Link::kMagic, Link::kVersion, Link::kKindTicks, 3, Link::kTicksStarted, 0xABCD1234u, 10};
+    std::memcpy(pkt, &h, sizeof(h));
+    size_t total = sizeof(h) + payload;
+
+    Link::Client client;
+    client.Reset(h.nonce, 10);
+    for (size_t cut = 0; cut < total; ++cut) {
+        CHECK(!client.OnTicks(pkt, cut, 500));
+        CHECK(!client.started());
+        CHECK(client.next() == 10);
+        CHECK(client.waiting() == 0);
+        CHECK(client.heard() == 0);
+    }
+    CHECK(client.OnTicks(pkt, total, 500));
+    CHECK(client.next() == 13);
+    CHECK(client.waiting() == 3);
+
+    // Random garbage never crashes or modifies client state.
+    Link::Client fuzz;
+    fuzz.Reset(0x11223344u, 1);
+    std::uniform_int_distribution<size_t> size_dist(0, Link::kMaxPacket + 16);
+    std::uniform_int_distribution<int> byte_dist(0, 255);
+    std::vector<uint8_t> junk(Link::kMaxPacket + 16);
+    for (int i = 0; i < 2000; ++i) {
+        size_t sz = size_dist(rng);
+        for (size_t j = 0; j < sz; ++j)
+            junk[j] = static_cast<uint8_t>(byte_dist(rng));
+        if (sz >= sizeof(Link::Header)) {
+            Link::Header fh{};
+            fh.magic = Link::kMagic;
+            fh.version = Link::kVersion;
+            fh.kind = Link::kKindTicks;
+            fh.ticks = static_cast<uint8_t>(i % (Link::kTicksPerPacket + 2));
+            fh.nonce = 0x11223344u;
+            fh.first = 1;
+            std::memcpy(junk.data(), &fh, sizeof(fh));
+        }
+        bool ok = fuzz.OnTicks(junk.data(), sz, 100);
+        if (!ok) {
+            CHECK(fuzz.next() == 1);
+            CHECK(fuzz.waiting() == 0);
+        }
+    }
+}
+
+static void RunLossGapTest(const char* label, double drop_prob, uint32_t seed, uint64_t limit_ms,
+                           bool worst_case) {
+    constexpr uint64_t kClientId = 0xA002;
+    constexpr int kClient = 2;
+    constexpr int kCount = 3;
+    constexpr int kTotalTicks = 3000;
+    constexpr uint64_t kStepMs = 16;
+
+    std::mt19937 gen(seed);
+    std::vector<Link::Tick> stream;
+    stream.reserve(kTotalTicks);
+    if (worst_case) {
+        for (int i = 1; i <= kTotalTicks; ++i)
+            stream.push_back(MakeRandomTick(gen, i, 1.0));
+    } else {
+        Link::Tick cur{};
+        cur.mask = 0xFFFCu; // players 2-15 active
+        std::uniform_int_distribution<int> byte_dist(0, 255);
+        std::uniform_int_distribution<int> off_dist(0, Link::kActionSize - 1);
+        for (int i = 1; i <= kTotalTicks; ++i) {
+            cur.index = i;
+            cur.seed = static_cast<uint32_t>(i * 2654435761u);
+            // A few bytes change per player each tick.
+            for (int p = 0; p < 2; ++p) {
+                for (int k = 0; k < 2; ++k)
+                    cur.actions[p * Link::kActionSize + off_dist(gen)] = static_cast<uint8_t>(byte_dist(gen));
+            }
+            for (int p = 0; p < 14; ++p) {
+                for (int k = 0; k < 2; ++k)
+                    cur.extra[p][off_dist(gen)] = static_cast<uint8_t>(byte_dist(gen));
+            }
+            stream.push_back(cur);
+        }
+    }
+
+    Link::Host host;
+    Link::Client client;
+    client.Reset(0x55AA1234u + seed, 1);
+
+    FakeNetwork net(seed ^ 0x9E3779B9u);
+    net.drop_prob = drop_prob;
+    net.min_delay = 40;
+    net.max_delay = 80; // 60 ms one way with 20 ms jitter
+
+    int pushed = 0;
+    int received = 0;
+    uint64_t next_tick_ms = 0;
+    uint64_t last_pop_at = 0;
+    uint64_t max_gap = 0;
+    uint64_t total_pkt_bytes = 0;
+    uint64_t total_pkts = 0;
+
+    for (uint64_t now = 0; now <= 160000; now += kStepMs) {
+        while (pushed < kTotalTicks && now >= next_tick_ms) {
+            ++pushed;
+            CHECK(host.Push(stream[static_cast<size_t>(pushed - 1)]));
+            next_tick_ms += (pushed % 3 == 0) ? 34 : 33;
+        }
+
+        net.Deliver(
+            now,
+            [&](uint64_t from, const void* data, size_t size) {
+                host.OnAck(from, data, size, kCount, now);
+            },
+            [&](const void* data, size_t size) {
+                client.OnTicks(data, size, now);
+            });
+
+        client.Service(now, kClient, kCount, true, [&](const void* data, int size) {
+            net.Send(now, kClientId, true, data, size);
+        });
+        host.Service(now, true, false, [&](uint64_t, const void* data, int size) {
+            if (CountTicksInPacket(data, size) > 0) {
+                total_pkt_bytes += static_cast<uint64_t>(size);
+                ++total_pkts;
+            }
+            net.Send(now, 1, false, data, size);
+        });
+
+        Link::Tick got{};
+        while (client.Pop(got)) {
+            ++received;
+            CHECK(std::memcmp(&got, &stream[static_cast<size_t>(received - 1)], sizeof(Link::Tick)) == 0);
+            if (received > 1 && now - last_pop_at > max_gap)
+                max_gap = now - last_pop_at;
+            last_pop_at = now;
+        }
+
+        if (received == kTotalTicks)
+            break;
+    }
+
+    double mean_size = total_pkts > 0 ? static_cast<double>(total_pkt_bytes) / static_cast<double>(total_pkts) : 0.0;
+    std::printf("%s: max_gap=%llu ms, mean_packet=%.1f bytes\n",
+                label, static_cast<unsigned long long>(max_gap), mean_size);
+    CHECK(received == kTotalTicks);
+    CHECK(max_gap < limit_ms);
+}
+
+static void TestBlackoutBackoff() {
+    constexpr uint64_t kClientId = 0xB002;
+    constexpr int kClient = 2;
+    constexpr int kCount = 3;
+
+    Link::Host host;
+    Link::Client client;
+    client.Reset(0x76543210u, 1);
+
+    // Establish a low RTT (~20 ms -> resend = kMinResendMs = 100 ms).
+    CHECK(host.Push(MakeTick(1)));
+    client.Service(0, kClient, kCount, true, [&](const void* data, int size) {
+        CHECK(host.OnAck(kClientId, data, size, kCount, 0));
+    });
+    host.Service(0, true, false, [&](uint64_t, const void* data, int size) {
+        CHECK(client.OnTicks(data, static_cast<size_t>(size), 0));
+    });
+    client.Service(20, kClient, kCount, true, [&](const void* data, int size) {
+        CHECK(host.OnAck(kClientId, data, size, kCount, 20));
+    });
+    CHECK(host.peer(kClient).resend == Link::kMinResendMs);
+
+    // Push tick 2 and send it at t=100, then enter a 3 s blackout (no acks delivered).
+    CHECK(host.Push(MakeTick(2)));
+    int resends = 0;
+    std::vector<uint64_t> resend_times;
+    host.Service(100, true, false, [&](uint64_t, const void* data, int size) {
+        CHECK(CountTicksInPacket(data, size) > 0);
+    });
+    for (uint64_t now = 116; now <= 3100; now += 16) {
+        host.Service(now, true, false, [&](uint64_t, const void* data, int size) {
+            if (CountTicksInPacket(data, size) > 0) {
+                ++resends;
+                resend_times.push_back(now);
+            }
+        });
+    }
+    // Backoff sequence: 100 -> 200 -> 400 -> 500 -> 500 -> 500 -> 500 -> 500 (at most 8 resends in 3 s).
+    CHECK(resends >= 5 && resends <= 8);
+    CHECK(resend_times.size() >= 3);
+    CHECK(resend_times[1] - resend_times[0] >= 200);
+    CHECK(resend_times[2] - resend_times[1] >= 400);
+    CHECK(host.peer(kClient).resend == Link::kResendMs);
+}
+
 int main() {
     TestLossyLateJoin();
     TestNoLossCatchUpSpeed(10, 30, 5000);
@@ -1660,6 +1918,12 @@ int main() {
     TestGoneMaskRoundTrip();
     TestEightPlayersAndGoneBit7();
     TestSkipPress();
+    TestEncodeDecodeRoundTripAndMalformed();
+    RunLossGapTest("16p 1% loss", 0.01, 10001u, 250, false);
+    RunLossGapTest("16p 5% loss", 0.05, 10005u, 400, false);
+    // Nothing repeats here, so the bound is a tick lost twice in a row: two resend timeouts and the way there.
+    RunLossGapTest("worst-case 5% loss", 0.05, 20005u, 1000, true);
+    TestBlackoutBackoff();
     std::printf("tick link: all checks passed\n");
     return 0;
 }

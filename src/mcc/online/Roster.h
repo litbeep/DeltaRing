@@ -8,11 +8,11 @@
 // Pre-mission player count agreement for Halo 1 online coop with split-screen.
 namespace MCC::Online::Roster {
     constexpr uint32_t kMagic = 0x52544944;
-    constexpr uint8_t kVersion = 2;
+    constexpr uint8_t kVersion = 3;
     constexpr uint8_t kKindReport = 1;
     constexpr uint8_t kKindTable = 2;
     constexpr int kMaxMachines = 8;
-    constexpr int kMaxPlayers = 8;
+    constexpr int kMaxPlayers = 16;
     constexpr int kMaxLocals = 4;
     constexpr uint64_t kReportMs = 200;
     constexpr int kMaxUnanswered = 40;

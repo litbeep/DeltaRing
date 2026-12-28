@@ -41,6 +41,8 @@ It is lockstep: machines exchange only inputs ("ticks", 30 per second), and ever
 `tests/tick_link_test.cpp`. `src/mcc/module/entry/halo1/online.cpp` is the engine side, `src/mcc/online/Online.cpp` holds the setting and the lobby limits.
 `src/mcc/online/Roster.h` is how the machines agree on the number of players (`tests/roster_test.cpp`).
 
+- **Lost packets:** a tick is 784 bytes with 16 players, but hardly changes from one to the next, so a packet carries only the bytes that differ from the tick before. That leaves room to repeat up to 4 unconfirmed ticks with every
+  new one, and a single lost packet goes unnoticed. When all of them are lost, the host sends again after the measured round trip plus a margin (100 to 500 ms) instead of always 500 ms, and waits longer each time nothing comes back.
 - **Lobby:** the campaign's player limits (database behind `0x4000C40`), the group check of the mission list (MCC `0x513844`) and that of Resume and Quickstart (`0x4B27ED`) go from 2 to 4.
 - **Player count:** each client reports how many play on it (the split-screen player count) to the host as soon as the launch options are there, on the same channel. When all have reported, the host proposes a table, and commits it
   when every client has confirmed it. Only the host commits, once per load. Takes about 0.3 s on the bench, 2 s before the players are created. Four players at most; more are left out in machine order.
@@ -54,7 +56,7 @@ It is lockstep: machines exchange only inputs ("ticks", 30 per second), and ever
   players on this screen from the total player count (`0x1B7B910`).
 - **Input:** every client sends a list of (player number, 48-byte action) with each confirmation. A sequence number keeps an overtaken packet from bringing back an old action. The list has one entry
   per player on that machine; the host refuses numbers that are not that machine's.
-- **Host:** moves its own guest's action from the local slot to the slot of its player number, puts each client's action into the slot of its player number after `0xAB1324`, records every tick with the slots of players 2 and 3 attached, and sends it to each client. All ticks are kept (22 MB per hour), so a machine
+- **Host:** moves its own guest's action from the local slot to the slot of its player number, puts each client's action into the slot of its player number after `0xAB1324`, records every tick with the slots of players 2 and 3 attached, and sends it to each client. All ticks are kept (85 MB per hour), so a machine
   can join late.
 - **Clients (all of them):** get ticks fed into the engine's own queue before `0x56770`, at most 30 per frame. The queue's records have no room for players 2 and 3, so their actions wait in a list by tick index until `0x57100` takes that
   tick. The host's own tick messages hold two players only and are dropped (`0x554B0`, message id at `0x1B7AA68`).
@@ -82,7 +84,7 @@ It is lockstep: machines exchange only inputs ("ticks", 30 per second), and ever
 - **Spawning and scripts:** the spawn menu, the Spawn window and the Engine window's "Execute HaloScript" are off in online Halo CE missions (`Splitscreen::OnlineMission`), because either would change the world on one PC only.
   The player menu keeps its MY HUD page, which only changes drawing. The bench's `hs` command still works; run it on every copy at the same tick (`worldcmp.hsall`).
 
-Simulated, 40 s late join: caught up in 1 to 5 s with up to 5 % packet loss and 40 to 300 ms round trip, then 7 to 33 kB/s per machine.
+Simulated, 40 s late join: caught up in 1 to 5 s with up to 5 % packet loss and 40 to 300 ms round trip, then 7 to 33 kB/s per machine (measured with 4 players at most). With 16 players on four copies the host sent about 150 kB/s in all, 120 ms round trip; at up to 10 % loss no client stood still for more than 0.1 s.
 
 **Upload the host needs** (measured with four machines, 80 ms round trip): 1.7 Mbit/s for play alone. About 0.7 of that is the engine's own channel to client 1, which ends when the host takes over from the engine (see "When a machine drops out").
 

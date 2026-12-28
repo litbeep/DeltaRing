@@ -17,7 +17,7 @@
 
 namespace MCC::Online {
     namespace {
-        constexpr uint32_t kMaxPlayers = 8;
+        constexpr uint32_t kMaxPlayers = 16;
         constexpr uint32_t kHalo2MaxPlayers = 4;
 
         // Campaign database player limits (engine and roster, Halo 1 and Halo 2).
@@ -81,7 +81,7 @@ namespace MCC::Online {
         if (!database)
             return;
 
-        // Raise the Halo 1 campaign database limits and classic group limit to 8; Halo 2 stays at 4.
+        // Raise the Halo 1 campaign database limits and classic group limit to 16; Halo 2 stays at 4.
         if (read_u32(database, kHalo1Engine) != kMaxPlayers ||
             read_u32(database, kHalo1Roster) != kMaxPlayers ||
             read_u32(database, kHalo2Engine) != kHalo2MaxPlayers ||

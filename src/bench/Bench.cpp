@@ -811,7 +811,7 @@ namespace AlphaRing::Bench {
             for (int i = 0; i < 4; ++i) // the player number behind each local slot
                 json += (i ? "," : "") + std::to_string(snap.local_players[i] == -1 ? -1 : snap.local_players[i] & 0xFFFF);
             json += "],\"pos\":[";
-            for (unsigned i = 0; i < 8; ++i) {
+            for (unsigned i = 0; i < 16; ++i) {
                 float p[3] = {};
                 char text[96] = "null";
                 if (MCC::Online::Halo1Probe::PlayerPosition(base, reader, i, p))
@@ -823,7 +823,7 @@ namespace AlphaRing::Bench {
             json += "],\"at\":[";
             MCC::Online::Halo1Probe::Array players;
             const bool have = MCC::Online::Halo1Probe::ReadArray(reader, base + 0x1C40480, 16, 3104, players);
-            for (unsigned i = 0; i < 8; ++i) {
+            for (unsigned i = 0; i < 16; ++i) {
                 uint16_t salt = 0;
                 int32_t unit = -1;
                 char text[96] = "null";

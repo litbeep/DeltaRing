@@ -10,8 +10,8 @@
 // Unreliable packet protocol and resend window for Halo 1 lockstep ticks.
 namespace MCC::Online::TickLink {
     constexpr uint32_t kMagic = 0x43544944;
-    constexpr uint8_t kVersion = 5;
-    constexpr int kGoneShift = 8;
+    constexpr uint8_t kVersion = 7;
+    constexpr int kGoneShift = 16;
     constexpr uint8_t kKindAck = 1;
     constexpr uint8_t kKindTicks = 2;
     constexpr uint8_t kAckReady = 1;
@@ -19,8 +19,8 @@ namespace MCC::Online::TickLink {
     constexpr uint8_t kTicksStarted = 1;
     constexpr uint8_t kTicksLeaving = 2;
     constexpr int kMaxPacket = 1196;
-    constexpr int kTicksPerPacket = 2;
-    constexpr int kMaxPlayers = 8;
+    constexpr int kTicksPerPacket = 5;
+    constexpr int kMaxPlayers = 16;
     constexpr int kActionSize = 48;
     constexpr int kRecordSize = 108;
     constexpr int kWindow = 120;
@@ -29,6 +29,7 @@ namespace MCC::Online::TickLink {
     constexpr int kCaughtUp = 32;
     constexpr int kMaxBehind = 64;
     constexpr uint64_t kResendMs = 500;
+    constexpr uint64_t kMinResendMs = 100;
     constexpr uint64_t kIdleMs = 500;
     constexpr uint64_t kLeaveMs = 50;
     constexpr uint64_t kAckMs = 100;
@@ -54,8 +55,8 @@ namespace MCC::Online::TickLink {
         int32_t state;
         int32_t index;
         uint32_t seed;
-        uint32_t mask;             // bits 0-7 which of `extra` are set; bits 8-15 players whose machine is gone
-        uint8_t extra[6][48];      // players 2-7
+        uint32_t mask;             // bits 0-15 which of `extra` are set; bits 16-31 players whose machine is gone
+        uint8_t extra[14][48];     // players 2-15
     };
 
     // 52 bytes
@@ -91,15 +92,122 @@ namespace MCC::Online::TickLink {
         int32_t first;
     };
 
-    static_assert(sizeof(Tick) == 400, "Tick must be 400 bytes");
+    static_assert(sizeof(Tick) == 784, "Tick must be 784 bytes");
+    static_assert(sizeof(Tick) % 8 == 0, "Tick must be a multiple of 8 bytes");
     static_assert(offsetof(Tick, mask) == kRecordSize, "Tick extra fields must follow 108-byte record");
     static_assert(sizeof(Input) == 52, "Input must be 52 bytes");
     static_assert(sizeof(Ack) == 24, "Ack must be 24 bytes");
     static_assert(sizeof(Header) == 16, "Header must be 16 bytes");
-    static_assert(sizeof(Header) + kTicksPerPacket * sizeof(Tick) <= kMaxPacket,
-                  "Full tick packet must fit kMaxPacket");
+
+    constexpr size_t kGroups = sizeof(Tick) / 8;
+    constexpr size_t kGroupBytes = (kGroups + 7) / 8;
+    constexpr size_t kMaxEncodedTick = kGroupBytes + kGroups + sizeof(Tick);
+    static_assert(kMaxEncodedTick == 895, "Max encoded tick must be 895 bytes");
+    static_assert(sizeof(Header) + kMaxEncodedTick <= kMaxPacket,
+                  "One worst-case encoded tick must fit kMaxPacket");
     static_assert(sizeof(Ack) + kMaxPlayers * sizeof(Input) <= kMaxPacket,
                   "Full ack packet must fit kMaxPacket");
+
+    // XOR-encode tick against prev (or zeros) with index ignored. Returns bytes written, or 0 if room is too small.
+    inline size_t EncodeTick(const Tick& tick, const Tick* prev, uint8_t* out, size_t room) {
+        if (!out || room < kGroupBytes)
+            return 0;
+
+        uint8_t cur[sizeof(Tick)];
+        uint8_t base[sizeof(Tick)]{};
+        std::memcpy(cur, &tick, sizeof(Tick));
+        std::memset(cur + offsetof(Tick, index), 0, sizeof(tick.index));
+        if (prev) {
+            std::memcpy(base, prev, sizeof(Tick));
+            std::memset(base + offsetof(Tick, index), 0, sizeof(prev->index));
+        }
+
+        std::memset(out, 0, kGroupBytes);
+        size_t pos = kGroupBytes;
+        for (size_t g = 0; g < kGroups; ++g) {
+            uint8_t mask = 0;
+            uint8_t vals[8];
+            size_t count = 0;
+            const size_t off = g * 8;
+            for (size_t b = 0; b < 8; ++b) {
+                uint8_t diff = static_cast<uint8_t>(cur[off + b] ^ base[off + b]);
+                if (diff != 0) {
+                    mask |= static_cast<uint8_t>(1u << b);
+                    vals[count++] = diff;
+                }
+            }
+            if (mask != 0) {
+                if (pos + 1 + count > room)
+                    return 0;
+                out[g / 8] |= static_cast<uint8_t>(1u << (g % 8));
+                out[pos++] = mask;
+                std::memcpy(out + pos, vals, count);
+                pos += count;
+            }
+        }
+        return pos;
+    }
+
+    // Decode one tick XOR'd against prev (or zeros) and restore index. Returns bytes consumed, or 0 if malformed.
+    inline size_t DecodeTick(const uint8_t* in, size_t size, const Tick* prev, int index, Tick& out) {
+        if (!in || size < kGroupBytes)
+            return 0;
+
+        // Reject unused trailing bits in the group bitmap.
+        constexpr size_t kTailBits = kGroups % 8;
+        if constexpr (kTailBits != 0) {
+            const uint8_t unused = static_cast<uint8_t>(~((1u << kTailBits) - 1u));
+            if ((in[kGroupBytes - 1] & unused) != 0)
+                return 0;
+        }
+
+        uint8_t buf[sizeof(Tick)]{};
+        if (prev) {
+            std::memcpy(buf, prev, sizeof(Tick));
+            std::memset(buf + offsetof(Tick, index), 0, sizeof(prev->index));
+        }
+
+        size_t pos = kGroupBytes;
+        for (size_t g = 0; g < kGroups; ++g) {
+            if ((in[g / 8] & (1u << (g % 8))) == 0)
+                continue;
+            if (pos >= size)
+                return 0;
+            uint8_t mask = in[pos++];
+            if (mask == 0)
+                return 0;
+            const size_t off = g * 8;
+            for (size_t b = 0; b < 8; ++b) {
+                if ((mask & (1u << b)) == 0)
+                    continue;
+                if (pos >= size)
+                    return 0;
+                buf[off + b] ^= in[pos++];
+            }
+        }
+
+        std::memcpy(&out, buf, sizeof(Tick));
+        out.index = index;
+        return pos;
+    }
+
+    // Encode 1..kTicksPerPacket ticks back to back. Returns total bytes written, or 0 if they do not fit.
+    inline size_t EncodeTicks(const Tick* const* ticks, int count, uint8_t* out, size_t room) {
+        if (!ticks || !out || count <= 0 || count > kTicksPerPacket)
+            return 0;
+        size_t pos = 0;
+        const Tick* prev = nullptr;
+        for (int i = 0; i < count; ++i) {
+            if (!ticks[i])
+                return 0;
+            size_t n = EncodeTick(*ticks[i], prev, out + pos, room - pos);
+            if (n == 0)
+                return 0;
+            pos += n;
+            prev = ticks[i];
+        }
+        return pos;
+    }
 
     class Host {
     public:
@@ -121,6 +229,13 @@ namespace MCC::Online::TickLink {
             bool waiting = false;
             uint64_t wait_since = 0;
             int wait_pos = 0;
+            uint64_t srtt = 0;
+            uint64_t rttvar = 0;
+            bool has_rtt = false;
+            uint64_t resend = kResendMs;
+            int probe = -1;
+            uint64_t probe_at = 0;
+            int high = 0;
         };
 
         void Reset() {
@@ -160,6 +275,11 @@ namespace MCC::Online::TickLink {
                         p.wait_since = (p.wait_since >= now || now - p.wait_since <= gap)
                                            ? now
                                            : p.wait_since + gap;
+                    }
+                    if (p.probe >= 0) {
+                        p.probe_at = (p.probe_at >= now || now - p.probe_at <= gap)
+                                         ? now
+                                         : p.probe_at + gap;
                     }
                 }
             }
@@ -216,7 +336,7 @@ namespace MCC::Online::TickLink {
         }
 
         bool OnAck(uint64_t from, const void* data, size_t size, int count, uint64_t now,
-                   uint32_t allowed = 0xFE) {
+                   uint32_t allowed = 0xFFFE) {
             if (!data || size < sizeof(Ack))
                 return false;
 
@@ -262,14 +382,40 @@ namespace MCC::Online::TickLink {
                 p.waiting = false;
                 p.wait_since = 0;
                 p.wait_pos = 0;
+                p.srtt = 0;
+                p.rttvar = 0;
+                p.has_rtt = false;
+                p.resend = kResendMs;
+                p.probe = -1;
+                p.probe_at = 0;
+                p.high = ack.next;
                 ApplyActions(ack.client, list, ack.inputs);
                 return true;
             }
 
             p.heard = now;
+            if (p.probe >= 0 && ack.next > p.probe && ack.next <= end()) {
+                uint64_t s = now >= p.probe_at ? now - p.probe_at : 0;
+                if (!p.has_rtt) {
+                    p.srtt = s;
+                    p.rttvar = s / 2;
+                    p.has_rtt = true;
+                } else {
+                    uint64_t diff = p.srtt > s ? p.srtt - s : s - p.srtt;
+                    p.rttvar = (3 * p.rttvar + diff) / 4;
+                    p.srtt = (7 * p.srtt + s) / 8;
+                }
+                p.probe = -1;
+            }
             if (ack.next > p.next && ack.next <= end()) {
                 p.next = ack.next;
                 p.progress = now;
+                if (p.has_rtt) {
+                    uint64_t rto = p.srtt + (std::max)(4 * p.rttvar, uint64_t{50});
+                    p.resend = (std::min)((std::max)(rto, kMinResendMs), kResendMs);
+                } else {
+                    p.resend = kResendMs;
+                }
             }
             // Wrap-safe sequence check so overtaken packets cannot restore an older action or flag.
             if (static_cast<int32_t>(ack.seq - p.seq) > 0) {
@@ -384,20 +530,55 @@ namespace MCC::Online::TickLink {
                     if (p.cursor < p.next)
                         p.cursor = p.next;
                     if (p.cursor > p.next && now >= p.progress &&
-                        now - p.progress >= kResendMs) {
+                        now - p.progress >= p.resend) {
                         p.cursor = p.next;
                         p.progress = now;
+                        p.probe = -1; // its answer would be ambiguous after a resend
+                        p.resend = (std::min)(p.resend * 2, kResendMs);
                     }
 
+                    constexpr size_t kPayloadRoom = kMaxPacket - sizeof(Header);
                     int limit = (std::min)(stream_end, p.next + kWindow);
                     for (int n = 0; n < kPacketsPerCall && p.cursor < limit; ++n) {
                         // Restart timer when leaving idle so the first tick is not resent immediately.
                         bool was_idle = (p.cursor == p.next);
-                        int last = (std::min)(p.cursor + kTicksPerPacket, limit);
-                        int first = (std::max)(p.next, last - kTicksPerPacket);
-                        int count = last - first;
+                        uint8_t buf[kMaxPacket];
 
-                        uint8_t buf[sizeof(Header) + kTicksPerPacket * sizeof(Tick)];
+                        // (a) Take new ticks forward from cursor; at least one always fits.
+                        int first = p.cursor;
+                        int count = 0;
+                        size_t payload = 0;
+                        while (first + count < limit && count < kTicksPerPacket) {
+                            const Tick& cur = ticks_[static_cast<size_t>(first + count - first_)];
+                            const Tick* prev = (count > 0)
+                                                   ? &ticks_[static_cast<size_t>(first + count - 1 - first_)]
+                                                   : nullptr;
+                            size_t len = EncodeTick(cur, prev, buf + sizeof(Header) + payload,
+                                                    kPayloadRoom - payload);
+                            if (len == 0)
+                                break;
+                            payload += len;
+                            ++count;
+                        }
+                        int last = first + count;
+
+                        // (b) Repeat unconfirmed ticks before cursor while the whole packet still fits.
+                        while (count < kTicksPerPacket && first > p.next) {
+                            int try_first = first - 1;
+                            int try_count = last - try_first;
+                            uint8_t trial[kPayloadRoom];
+                            const Tick* ptrs[kTicksPerPacket];
+                            for (int i = 0; i < try_count; ++i)
+                                ptrs[i] = &ticks_[static_cast<size_t>(try_first + i - first_)];
+                            size_t try_payload = EncodeTicks(ptrs, try_count, trial, kPayloadRoom);
+                            if (try_payload == 0)
+                                break;
+                            std::memcpy(buf + sizeof(Header), trial, try_payload);
+                            payload = try_payload;
+                            first = try_first;
+                            count = try_count;
+                        }
+
                         Header h{};
                         h.magic = kMagic;
                         h.version = kVersion;
@@ -408,15 +589,16 @@ namespace MCC::Online::TickLink {
                         h.first = first;
                         std::memcpy(buf, &h, sizeof(h));
 
-                        size_t base = static_cast<size_t>(first - first_);
-                        for (int i = 0; i < count; ++i) {
-                            std::memcpy(buf + sizeof(h) + static_cast<size_t>(i) * sizeof(Tick),
-                                        &ticks_[base + static_cast<size_t>(i)], sizeof(Tick));
-                        }
-
-                        send(p.id, buf, static_cast<int>(sizeof(h) + static_cast<size_t>(count) * sizeof(Tick)));
+                        send(p.id, buf, static_cast<int>(sizeof(h) + payload));
                         if (was_idle)
                             p.progress = now;
+                        if (last > p.high) {
+                            if (p.probe < 0) {
+                                p.probe = last - 1;
+                                p.probe_at = now;
+                            }
+                            p.high = last;
+                        }
                         p.cursor = last;
                         p.sent = now;
                         p.has_sent = true;
@@ -519,14 +701,27 @@ namespace MCC::Online::TickLink {
         }
 
         bool OnTicks(const void* data, size_t size, uint64_t now) {
-            if (!data || size < sizeof(Header))
+            if (!data || size < sizeof(Header) || size > kMaxPacket)
                 return false;
 
             Header h{};
             std::memcpy(&h, data, sizeof(h));
             if (h.magic != kMagic || h.version != kVersion || h.kind != kKindTicks ||
-                h.nonce != nonce_ || h.ticks > kTicksPerPacket || h.first > INT32_MAX - kTicksPerPacket ||
-                size != sizeof(Header) + static_cast<size_t>(h.ticks) * sizeof(Tick))
+                h.nonce != nonce_ || h.ticks > kTicksPerPacket || h.first > INT32_MAX - kTicksPerPacket)
+                return false;
+
+            const auto* bytes = static_cast<const uint8_t*>(data);
+            size_t pos = sizeof(Header);
+            Tick decoded[kTicksPerPacket]{};
+            const Tick* prev = nullptr;
+            for (int i = 0; i < h.ticks; ++i) {
+                size_t len = DecodeTick(bytes + pos, size - pos, prev, h.first + i, decoded[i]);
+                if (len == 0)
+                    return false;
+                pos += len;
+                prev = &decoded[i];
+            }
+            if (pos != size)
                 return false;
 
             started_ = (h.flags & kTicksStarted) != 0;
@@ -534,14 +729,10 @@ namespace MCC::Online::TickLink {
                 leaving_ = true;
             heard_ = now;
 
-            const auto* bytes = static_cast<const uint8_t*>(data);
             for (int i = 0; i < h.ticks; ++i) {
-                Tick tick{};
-                std::memcpy(&tick, bytes + sizeof(Header) + static_cast<size_t>(i) * sizeof(Tick),
-                            sizeof(tick));
                 // Packets overtake each other all the time on a real link, so ticks ahead of the next one are kept, not dropped.
-                if (tick.index == h.first + i && tick.index >= next_ && tick.index - next_ < kWindow)
-                    early_.emplace(tick.index, tick);
+                if (decoded[i].index >= next_ && decoded[i].index - next_ < kWindow)
+                    early_.emplace(decoded[i].index, decoded[i]);
             }
             while (!early_.empty() && early_.begin()->first == next_) {
                 queue_.push_back(early_.begin()->second);

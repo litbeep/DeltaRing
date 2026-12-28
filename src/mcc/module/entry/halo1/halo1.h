@@ -63,7 +63,7 @@ namespace Halo1::Entry {
     }
 
     namespace Regroup { // missions with 3-4 players (regroup.cpp), from hot join's spawn hooks
-        constexpr int kPlayers = 8;
+        constexpr int kPlayers = 16;
 
         // (players) lists those with a unit, last record first: the one the scripts call 1, and those after it.
         struct Party {

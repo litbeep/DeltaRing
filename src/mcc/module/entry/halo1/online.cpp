@@ -128,7 +128,7 @@ namespace Halo1::Entry::Online {
 
         struct Extras {
             uint32_t mask = 0;
-            uint8_t actions[6][48]{};
+            uint8_t actions[14][48]{};
         };
 
         struct RosterOptions {
@@ -957,7 +957,7 @@ namespace Halo1::Entry::Online {
                     auto it = s_extras.find(front.index);
                     s_tick_extras = (it != s_extras.end()) ? it->second : Extras{};
                     if (front.state == 0)
-                        s_tick_gone.store((s_tick_extras.mask >> TickLink::kGoneShift) & 0xFFu, std::memory_order_release);
+                        s_tick_gone.store((s_tick_extras.mask >> TickLink::kGoneShift) & 0xFFFFu, std::memory_order_release);
                     // State ticks leave the queue elsewhere, so older entries can remain.
                     s_extras.erase(s_extras.begin(), s_extras.upper_bound(front.index));
                 }
@@ -1136,7 +1136,7 @@ namespace Halo1::Entry::Online {
         ApplyOwnedPlayer(base, "setup");
     }
 
-    // The game's array has room for 4 inputs. With 5 to 8 players a machine that knew the count before its map loaded
+    // The game's array has room for 4 inputs. With 5 to 16 players a machine that knew the count before its map loaded
     // wrote past it and crashed. The others are made at player creation.
     Halo1Entry(entry_players_setup, OFFSET_HALO1_PF_PLAYERS_SETUP, int64_t, players_setup, int count, char* options) {
         return ((players_setup_t)entry_players_setup.m_pOriginal)((std::min)(count, 4), options);
@@ -1710,7 +1710,7 @@ namespace Halo1::Entry::Online {
                             continue;
                         }
                         uint32_t allowed = override_on
-                            ? 0xFEu
+                            ? 0xFFFEu
                             : ((ack.client < TickLink::kMaxClients ? (1u << ack.client) : 0u) | s_roster.GuestMask(pkt.from));
                         if (!s_host_link.OnAck(pkt.from, pkt.data, static_cast<size_t>(pkt.size), count, now, allowed)) {
                             if (now - s_last_reject_ms >= kStatusIntervalMs) {
