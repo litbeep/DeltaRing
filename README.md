@@ -9,6 +9,10 @@
 
 DeltaRing is a free mod for the Steam version of Halo: The Master Chief Collection. It adds split-screen for up to four players to every game, and online Halo CE co-op for more than two. It's a fork of [AlphaRing](https://github.com/WinterSquire/AlphaRing).
 
+| Halo CE: 4 players on one screen | Halo CE co-op: all 16 players' views in Cursed Halo Again |
+|---|---|
+| <img src="docs/images/halo-ce-4-players.jpg" alt="Four players in split-screen beside the crashed lifeboat in Halo CE" width="430"> | <img src="docs/images/halo-ce-16-players.jpg" alt="All 16 players' views at the start line of a Halo Kart race" width="430"> |
+
 | Halo 2 | Halo: Reach | Halo 4 with a [mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3153235187) |
 |---|---|---|
 | <img src="https://github.com/user-attachments/assets/0b5a5109-f602-424f-a9ec-51e35da832b8" alt="Two players in Halo 2, one view above the other" width="280"> | <img src="https://github.com/user-attachments/assets/6255730f-e1e7-495b-afb8-152e93d0d070" alt="Four players in Halo: Reach" width="280"> | <img src="https://github.com/WinterSquire/AlphaRing/assets/135317392/5359868c-c5db-4300-9805-84c61b0bd8ee" alt="Four players in Halo 4" width="280"> |

@@ -4,6 +4,8 @@
 
 Up to four players on one PC, in every game of the collection.
 
+![Four players in Halo CE](../images/halo-ce-4-players.jpg)
+
 ## Setting up players
 
 Open the "Xbox 360" menu (`F4`, or `Start` + left stick click), add players and give each one a controller. Each player also has a controller profile, look sensitivity, team and colours there. The Advanced Menu's **Splitscreen** window (`F1`) has the same settings and more, such as armor and button bindings.

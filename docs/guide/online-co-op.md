@@ -34,6 +34,10 @@ The host should have the fastest connection. Four PCs need about 2 Mbit/s of upl
 
 The openings of all 17 missions have been tested with 3-4 PCs, but not every mission from start to finish.
 
+![The views of all 16 players at the start line of a Halo Kart race](../images/halo-ce-16-players.jpg)
+
+*16 players on four copies of the game, all on one test PC.*
+
 ## Limits
 
 - Only Halo CE. Halo 2 doesn't work with three PCs yet.
