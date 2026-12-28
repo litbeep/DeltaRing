@@ -5,7 +5,7 @@ name: build
 # game's binaries, so that stays local (tools/offsets/gen_patterns.py --check, offset_test).
 on:
   push:
-    branches: [master-chief, online-coop]
+    branches: [main, master-chief, online-coop]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
