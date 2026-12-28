@@ -42,7 +42,15 @@ namespace AlphaRing::Hook {
                                                   &OFFSET_MCC_PF_UI_TEXTURE_UPLOAD, &OFFSET_MCC_QUICK_PLAYER_LIMIT,
                                                   &OFFSET_MCC_PV_PARTY, &OFFSET_MCC_PF_RESUME_THERE,
                                                   &OFFSET_MCC_PF_RESUME_PRESSED, &OFFSET_MCC_PF_RESUME_CHECK,
-                                                  &OFFSET_MCC_PF_RESUME_BUILD, &OFFSET_MCC_PF_CAMPAIGN_LAUNCH})
+                                                  &OFFSET_MCC_PF_RESUME_BUILD, &OFFSET_MCC_PF_CAMPAIGN_LAUNCH,
+                                                  &OFFSET_MCC_PV_ROSTER, &OFFSET_MCC_PV_ROSTER_SOURCE,
+                                                  &OFFSET_MCC_PF_ROSTER_CHANGED, &OFFSET_MCC_PF_PARTY_UPDATE,
+                                                  &OFFSET_MCC_PV_SQUAD_IDS, &OFFSET_MCC_PF_PARTY_NOTIFY,
+                                                  &OFFSET_MCC_PF_LOBBY_MEMBERS, &OFFSET_MCC_PF_LOBBY_ADD,
+                                                  &OFFSET_MCC_PF_LOBBY_FILL, &OFFSET_MCC_PF_LOBBY_ORDER,
+                                                  &OFFSET_MCC_PF_MEMBER_INDEX, &OFFSET_MCC_PF_LOBBY_PRESS,
+                                                  &OFFSET_MCC_PF_LOBBY_ROW, &OFFSET_MCC_PF_MESSAGE,
+                                                  &OFFSET_MCC_PF_ROSTER_ICONS})
             if (&offset == optional) return true;
         return strncmp(offset.name, "OFFSET_MCC_WS_", 14) == 0; // the Windows Store build's
     }

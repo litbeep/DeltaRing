@@ -61,6 +61,50 @@ const OffsetPatterns kMccPatterns[] = {
     {&OFFSET_MCC_PF_CAMPAIGN_LAUNCH, 0x4b21e8, Code, {
         At("48 8B C4 56 57 41 54 41 56 41 57 48 83 EC 50 48 C7 40 C8 FE FF FF FF 48 89 58 18 48 89 68 20 48 8B 05", 0x0),
         Rel("49 8B CE E8 ?? ?? ?? ?? 48 8B 4D F8 48 33 CC E8 ?? ?? ?? ?? 48 83 C4 70", 0x4, 0x8, 0x0)}},
+    {&OFFSET_MCC_PV_ROSTER, 0x4001488, Data, {
+        Rel("48 8B 0D ?? ?? ?? ?? 48 85 C9 74 ?? 48 81 C1 F8 00 00 00 E8 ?? ?? ?? ?? B0 01", 0x3, 0x7, 0x0),
+        Rel("48 8B 0D ?? ?? ?? ?? 48 85 C9 74 ?? 48 81 C1 A8 01 00 00 E8 ?? ?? ?? ?? B0 01", 0x3, 0x7, 0x0)}},
+    {&OFFSET_MCC_PV_ROSTER_SOURCE, 0x327ee48, Data, {
+        Rel("48 89 44 24 30 48 85 C0 74 ?? 48 8D 0D ?? ?? ?? ?? 48 89 08 48 89 05", 0xd, 0x11, 0x0)}},
+    {&OFFSET_MCC_PF_ROSTER_CHANGED, 0x2669d4, Code, {
+        At("4C 8B DC 57 48 83 EC 50 49 C7 43 C8 FE FF FF FF 49 89 5B 10 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 48 48 8B F9 33 C0", 0x0),
+        Rel("E8 ?? ?? ?? ?? 48 8B 43 08 48 83 60 28 00 48 83 C4 20 5B C3", 0x1, 0x5, 0x0)}},
+    {&OFFSET_MCC_PF_ROSTER_ICONS, 0xaf0974, Code, {
+        At("48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 48 8B B9 E8 00 00 00", 0x0),
+        Rel("E8 ?? ?? ?? ?? 48 8B D6 48 8B CF E8 ?? ?? ?? ?? 48 39 9F F0 00 00 00 74", 0x1, 0x5, 0x0)}},
+    {&OFFSET_MCC_PF_PARTY_UPDATE, 0x246070, Code, {
+        At("48 8B C4 55 41 54 41 55 41 56 41 57 48 8D A8 D8 FC FF FF 48 81 EC 00 04 00 00 48 C7 45 B8 FE FF FF FF", 0x0),
+        Rel("E8 ?? ?? ?? ?? 4C 8B 35 ?? ?? ?? ?? 48 8B 1D ?? ?? ?? ?? 48 85 DB 74 ?? F0 44 01 7B 08", 0x1, 0x5, 0x0)}},
+    {&OFFSET_MCC_PV_SQUAD_IDS, 0x286a4d0, Data, {
+        Rel("FF 15 ?? ?? ?? ?? 84 C0 74 ?? 83 C8 FF 48 8D 4C 24 40 89 44 24 40", 0x2, 0x6, 0x0),
+        Rel("FF 15 ?? ?? ?? ?? 84 C0 74 ?? 8B 45 87 48 8D 75 97 25 FF FF 01 00", 0x2, 0x6, 0x0)}},
+    {&OFFSET_MCC_PF_PARTY_NOTIFY, 0x24e4b0, Code, {
+        At("48 8B C4 55 41 54 41 55 41 56 41 57 48 8D 6C 24 80 48 81 EC 80 01 00 00 48 C7 45 D8 FE FF FF FF", 0x0),
+        Rel("E8 ?? ?? ?? ?? 48 8B 7E 08 4C 89 75 17 48 8D 8F E0 00 00 00", 0x1, 0x5, 0x0)}},
+    {&OFFSET_MCC_PF_LOBBY_MEMBERS, 0x24871c, Code, {
+        At("48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 88 48 81 EC 40 01 00 00 48 C7 44 24 30 FE FF FF FF", 0x0),
+        Rel("E8 ?? ?? ?? ?? 48 8B 74 24 30 48 8B CE 4C 8B 44 24 28 49 2B C8", 0x1, 0x5, 0x0)}},
+    {&OFFSET_MCC_PF_LOBBY_ADD, 0x2663f4, Code, {
+        At("48 8B C4 57 48 83 EC 30 48 C7 40 E8 FE FF FF FF 48 89 58 10 48 89 70 18 48 8B F2 48 8B F9 48 8B 59 08 48 39 59 10 74 ?? 48 89 58 08 48 8B 02", 0x0),
+        Rel("48 8D 55 E0 48 8B CE E8 ?? ?? ?? ?? 90 48 8D 4D 08 E8 ?? ?? ?? ?? 48 8D 4D E8", 0x8, 0xc, 0x0)}},
+    {&OFFSET_MCC_PF_LOBBY_FILL, 0x4e417c, Code, {
+        At("48 8B C4 55 41 54 41 55 41 56 41 57 48 8D A8 D8 FA FF FF", 0x0),
+        Rel("E8 ?? ?? ?? ?? 83 8F C8 16 00 00 FF 48 8D 15 ?? ?? ?? ?? 48 8B 1D ?? ?? ?? ?? 48 8B CB", 0x1, 0x5, 0x0)}},
+    {&OFFSET_MCC_PF_LOBBY_ORDER, 0x30c12c, Code, {
+        At("4C 8B 09 4C 8B 12 48 8B 05 ?? ?? ?? ?? 49 8B 8A D0 02 00 00", 0x0),
+        Rel("4C 8D 05 ?? ?? ?? ?? 48 89 01 49 8D 4E 08 49 63 06 48 FF C8", 0x3, 0x7, 0x0)}},
+    {&OFFSET_MCC_PF_LOBBY_PRESS, 0x4e707c, Code, {
+        At("48 8B C4 55 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC A0 00 00 00 48 C7 45 17 FE FF FF FF", 0x0),
+        Rel("E8 ?? ?? ?? ?? 84 C0 0F 85 ?? ?? ?? ?? 48 8D 9F F0 08 00 00 48 8B 03 48 8B CB", 0x1, 0x5, 0x0)}},
+    {&OFFSET_MCC_PF_LOBBY_ROW, 0x4a33ac, Code, {
+        Rel("E8 ?? ?? ?? ?? 48 8B 88 D0 02 00 00 33 DB 48 85 C9 4C 0F 45 E9", 0x1, 0x5, 0x0),
+        Rel("E8 ?? ?? ?? ?? 48 8B D0 48 85 C0 74 ?? 4C 39 A8 D0 02 00 00 0F 84", 0x1, 0x5, 0x0)}},
+    {&OFFSET_MCC_PF_MESSAGE, 0x36f680, Code, {
+        At("4C 8B DC 55 56 57 48 81 EC 90 00 00 00 49 C7 43 A8 FE FF FF FF", 0x0),
+        Rel("C7 44 24 28 6C 97 C7 53 48 8B C8 E8 ?? ?? ?? ?? 8A 44 24 48", 0xc, 0x10, 0x0)}},
+    {&OFFSET_MCC_PF_MEMBER_INDEX, 0x3a1040, Code, {
+        At("48 89 5C 24 08 57 48 83 EC 30 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 28 83 4C 24 20 FF", 0x0),
+        Rel("48 8B D3 E8 ?? ?? ?? ?? 83 F8 FF 0F 95 C0 48 83 C4 20 5B C3", 0x4, 0x8, 0x0)}},
     {&OFFSET_MCC_PF_CAMPAIGN_START, 0x50e914, Code, {
         At("48 8B C4 56 57 41 56 48 83 EC 60 48 C7 40 D8 FE FF FF FF 48 89 58 10 48 89 68 18 48 8B F1 33 FF", 0x0)}},
     {&OFFSET_MCC_PF_SQUAD_HAS_CONTENT, 0x251354, Code, {

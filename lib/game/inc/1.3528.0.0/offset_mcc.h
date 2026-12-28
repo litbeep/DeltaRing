@@ -21,6 +21,21 @@ DefOffset(OFFSET_MCC_PF_RESUME_PRESSED, 0x32C57C) // int64 (menu*) - Resume was 
 DefOffset(OFFSET_MCC_PF_RESUME_CHECK, 0x4B1930) // bool (ui*, uint title) - whether it may start; tells the player why not
 DefOffset(OFFSET_MCC_PF_RESUME_BUILD, 0x4B170C) // int64 (ui*, int title, GUID* campaign) - puts the request together and launches it
 DefOffset(OFFSET_MCC_PF_CAMPAIGN_LAUNCH, 0x4B21E8) // int64 (ui*, request*) - see ResumeMenu.cpp
+DefOffset(OFFSET_MCC_PV_ROSTER, 0x4001488) // lobby roster*: vector<row*> at +8, its change event at +248; mcc/online/GuestRows.cpp has these fifteen
+DefOffset(OFFSET_MCC_PV_ROSTER_SOURCE, 0x327EE48) // function table: [1] = vector<row*>* (this) - the rows the roster on screen is made from
+DefOffset(OFFSET_MCC_PF_ROSTER_CHANGED, 0x2669D4) // int64 (event*) - tells the screen to make its rows again
+DefOffset(OFFSET_MCC_PF_ROSTER_ICONS, 0xAF0974) // int64 (roster view*, bool show) - the rows' keyboard and controller icons
+DefOffset(OFFSET_MCC_PF_PARTY_UPDATE, 0x246070) // void (party session*) - once a frame on the game thread
+DefOffset(OFFSET_MCC_PV_SQUAD_IDS, 0x286A4D0) // import: network ids of the squad's PCs (halonetworklayer 109)
+DefOffset(OFFSET_MCC_PF_PARTY_NOTIFY, 0x24E4B0) // void (party session*) - tells the menus that the squad's members changed
+DefOffset(OFFSET_MCC_PF_LOBBY_MEMBERS, 0x24871C) // int64 (party session*, vector<member>*) - adds the members, 80 bytes each: uint64 xuid, wstring name, ...
+DefOffset(OFFSET_MCC_PF_LOBBY_ADD, 0x2663F4) // int64 (vector<member>*, member*) - adds a copy
+DefOffset(OFFSET_MCC_PF_LOBBY_FILL, 0x4E417C) // void (screen*, bool all) - the rows of the waiting lobby; right after it the check whether they are out of date
+DefOffset(OFFSET_MCC_PF_LOBBY_ORDER, 0x30C12C) // uint (row**, row**) - 1 when the first goes before the second: uint64 xuid at +720
+DefOffset(OFFSET_MCC_PF_LOBBY_PRESS, 0x4E707C) // bool (screen*, int action) - a button; its two lists of rows are at +2288 and +4032
+DefOffset(OFFSET_MCC_PF_LOBBY_ROW, 0x4A33AC) // row* (list item*) - or 0 when it's another kind
+DefOffset(OFFSET_MCC_PF_MESSAGE, 0x36F680) // uint (0, char* title, char* body, bool) - a message box with OK
+DefOffset(OFFSET_MCC_PF_MEMBER_INDEX, 0x3A1040) // int64 (this, uint64 xuid) - the member's PC, or -1
 DefOffset(OFFSET_MCC_PF_CAMPAIGN_START, 0x50E914) // int64 (screen*) - the mission screen's start: campaign* at +9328, uint16 mission at +9340; mcc/online/WorkshopContent.cpp has these five
 DefOffset(OFFSET_MCC_PF_SQUAD_HAS_CONTENT, 0x251354) // bool (party session*, ui*, vector<int>* content ids) - tells the player when somebody in the squad lacks one
 DefOffset(OFFSET_MCC_PF_HAS_CONTENT, 0x3C40C4) // bool (int game, int 0 campaign, 1 multiplayer) - this PC; offers to install what is missing

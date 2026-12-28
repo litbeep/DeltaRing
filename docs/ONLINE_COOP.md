@@ -94,6 +94,22 @@ as a plain number. Only the way a connection is set up differs.
 MCC's `network_send` is the unreliable call (at most 1196 bytes), `network_send_direct` the reliable one (at most 15360). The last argument of all three calls is a channel number; the engine uses 1002 and 1009, MCC 103.
 Packets on a channel nobody reads pile up in memory, so the mod only sends to machines that spoke first.
 
+## Split-screen players in the lobby lists (`src/mcc/online/GuestRows.cpp`, `src/mcc/online/GuestShare.h`)
+
+MCC lists one player per PC. The mod adds a row under each of them for every guest on that PC, "Player1 (2)", with the controller icon when the guest has a controller. MCC's own list and the squad are not touched, because
+everything else (player count, Resume) counts a squad member as one PC.
+
+- **Roster panel** (X, and beside the mission list): the rows on screen are made from a vector that the function table at MCC `0x327EE48` returns (`[1]`, `0x1FAA5C`). The hook returns a copy with the guests' rows in it. A row is 264 bytes: type `+0`
+  (0 = this PC's own player), Xbox id `+8`, name `+16`, crown `+120`, "no options" `+126`, voice `+128..130`, input icon `+256` (1 keyboard, 2 controller). Emblem, nameplate and service tag stay the owner's.
+- **Input icons:** most screens hide them, also MCC's own. With guests in the list `0xAF0974` always gets "show".
+- **Waiting lobby** (the screen of everybody who isn't the leader): `0x4E417C` fills it from `0x24871C`, one 80-byte member per PC. The hook adds the guests with MCC's own `0x2663F4`, only for callers in that screen's code. The screen sorts by the member's PC (`0x3A1040`),
+  then by name backwards (`0x30C12C`); both are hooked so that guests come after their owner. Selecting a guest shows "No options" (`0x4E707C`), since the player page would offer a friend request to an account that doesn't exist.
+- **A guest's id** is the player's slot in the bits from 52 up plus the owner's Xbox id, as MCC numbers guests itself.
+- **Other PCs' guests:** a 24-byte packet on channel 1103 (count, who has a controller, Xbox id), to the squad's network ids from `halonetworklayer` ordinal 109. Sent when something changes, repeated with growing pauses (0.5 to 60 s) until confirmed, then every 10 s.
+  A squad without guests sends nothing. `tests/guest_share_test.cpp`
+- Changes show at once: the hook on the party's per-frame update (`0x246070`) announces them like a new member (`0x24E4B0`, `0x2669D4`).
+- At most 16 rows. Tested on the bench with 1 to 4 PCs and up to 4 players each, 30 % packet loss, a PC that disappears, a PC without this feature, and before and after missions. Not in the loading screen's list, and off in the Windows Store version.
+
 ## Repairing a drift (`src/mcc/module/entry/halo1/repair.cpp`, `src/mcc/online/WorldLink.h`)
 A client whose random seed differs from the host's never gets back by itself; loading a checkpoint doesn't help either, because the seed isn't in it. So it takes over the host's world:
 
