@@ -202,7 +202,7 @@ namespace Halo1::Entry::Regroup {
     }
 
     // The label of a seat in the vehicle's tag, by name or by index; null: no such seat.
-    char* SeatLabel(__int64 module, int vehicle, const char* name, int index = -1) {
+    char* SeatLabel(__int64 module, int vehicle, const char* name, int index) {
         char* data = VehicleData(module, vehicle);
         char* tag = data ? ((char* (*)(int))(module + OFFSET_HALO1_PF_TAG_GET))(*(int*)data) : nullptr;
         char* seats = tag ? TagBlock(module, *(int*)(tag + 0x2E8)) : nullptr;
@@ -733,7 +733,7 @@ namespace Halo1::Entry::Regroup {
         auto original = (add_equipment_t)entry_equipment.m_pOriginal;
         __int64 module = entry_equipment.m_target - entry_equipment.m_offset;
         char result = original(unit, profile, reset);
-        if (!t_script_equipment || unit == -1) return result;
+        if (!t_script_equipment || unit == -1 || Race::Rolling(module)) return result;
         Party party = Extras(module);
         if (unit != party.anchor) return result;
         for (int k = 0; k < party.count; ++k) {

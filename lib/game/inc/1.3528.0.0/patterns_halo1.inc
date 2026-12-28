@@ -575,6 +575,17 @@ const OffsetPatterns kHalo1Patterns[] = {
     {&OFFSET_HALO1_PV_HS_GLOBALS, 0x1c403a8, Data, {
         Rel("48 8B 15 ?? ?? ?? ?? 8B CB 81 E1 FF 7F 00 00 0F BA E3 0F 8D 81 D3 01 00 00", 0x3, 0x7, 0x0),
         Rel("48 8B 3D ?? ?? ?? ?? C6 40 24 00 EB 1B 0F BF D3", 0x3, 0x7, 0x0)}},
+    {&OFFSET_HALO1_PV_HS_RUNTIME, 0x1c403b0, Data, {
+        Rel("48 8B 05 ?? ?? ?? ?? 8B 48 08 83 F9 FF 74 ?? E8 ?? ?? ?? ?? 48 85 C0 75", 0x3, 0x7, 0x0),
+        Rel("48 8B 1D ?? ?? ?? ?? 80 3B 00 0F 84 ?? ?? ?? ?? 48 8B 05", 0x3, 0x7, 0x0)}},
+    {&OFFSET_HALO1_PF_SCRIPT_LIST_GET, 0xc57e54, Code, {
+        At("48 83 EC 28 41 83 CA FF 44 0F B7 CA 41 3B CA 74 ?? 48 8D 54 24 38 E8 ?? ?? ?? ?? EB ?? 41 8B C2 EB ?? 41 3B C2 74", 0x0)}},
+    {&OFFSET_HALO1_PF_SCRIPT_TEST_SEAT, 0xb06d80, Code, {
+        At("48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 56 41 57 48 83 EC 20 33 DB 41 8B E8 8B F1 4C 8B FA 83 F9 FF 0F 84", 0x0)}},
+    {&OFFSET_HALO1_PF_SCRIPT_ATTACH, 0xb3bfb0, Code, {
+        At("83 F9 FF 0F 84 ?? ?? ?? ?? 48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 41 8B D8 49 8B F1 48 8B EA 83 FB FF 74", 0x0)}},
+    {&OFFSET_HALO1_PF_SCRIPT_EFFECT_ON_MARKER, 0xc581ac, Code, {
+        At("83 F9 FF 0F 84 ?? ?? ?? ?? 4C 8B DC 49 89 5B 08 49 89 73 10 4D 89 43 18 57 48 81 EC D0 00 00 00 49 8B C0", 0x0)}},
     {&OFFSET_HALO1_PF_CAMERA_SET, 0xbe3f28, Code, {
         At("48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B 05 ?? ?? ?? ?? 0F B7 F2 33 D2 41 8B F8 44 8B CA 4C 63 90 F4 04 00 00", 0x0)}},
 };

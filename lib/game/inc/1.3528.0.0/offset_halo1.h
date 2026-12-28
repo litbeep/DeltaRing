@@ -229,4 +229,9 @@ DefOffset(OFFSET_HALO1_PF_UNIT_HEALTH, 0xC58700) // float (int unit) - -1 when u
 
 // Karts in races (halo1/race.cpp)
 DefOffset(OFFSET_HALO1_PV_HS_GLOBALS, 0x1C403A8) // hs globals data array*, 8 bytes each: value at +4; the map's own come last
+DefOffset(OFFSET_HALO1_PV_HS_RUNTIME, 0x1C403B0) // script runtime globals*; int at +8: the thread that runs
+DefOffset(OFFSET_HALO1_PF_SCRIPT_LIST_GET, 0xC57E54) // int (int list, short index) - list_get, -1: none
+DefOffset(OFFSET_HALO1_PF_SCRIPT_TEST_SEAT, 0xB06D80) // char (int vehicle, const char* seat, int unit) - vehicle_test_seat
+DefOffset(OFFSET_HALO1_PF_SCRIPT_ATTACH, 0xB3BFB0) // int64 (int parent, const char* marker, int child, const char* marker) - objects_attach
+DefOffset(OFFSET_HALO1_PF_SCRIPT_EFFECT_ON_MARKER, 0xC581AC) // void (int effect, int object, const char* marker) - effect_new_on_object_marker
 DefOffset(OFFSET_HALO1_PF_CAMERA_SET, 0xBE3F28) // char (short point, short ticks, int object) - camera_set and camera_set_relative

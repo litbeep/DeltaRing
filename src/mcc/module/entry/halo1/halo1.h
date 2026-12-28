@@ -89,6 +89,8 @@ namespace Halo1::Entry {
         int Kart(__int64 module);
         Karts SpareKarts(__int64 module, int kart);
         const char* VolumeName(__int64 module, short volume);
+        char* SeatLabel(__int64 module, int vehicle, const char* name, int index = -1);
+        int NamedObject(__int64 module, const char* name);
         char* TagBlock(__int64 module, int address);
 
         // A spot (point, facing) beside a teammate for a player who finds the starting places taken (start -1) or deserted.
@@ -101,6 +103,7 @@ namespace Halo1::Entry {
         void Update(__int64 module);
         void Forget(__int64 module, int kart);
         bool Test(__int64 module, short volume, int object, bool* result);
+        bool Rolling(__int64 module);
     }
 
     namespace ReversePistol { // weapons\reverse\reverse look flip without profile save (reversepistol.cpp)

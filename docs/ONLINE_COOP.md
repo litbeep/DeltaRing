@@ -205,10 +205,14 @@ Every machine needs the same version of the mod. Its maps are ordinary Halo CE m
 - No script takes anything from the PC it runs on into the simulation. `sound_impulse_time` uses durations stored in the map (all 1833 in one map compared), not the language or sound settings. The first mission's tutorial waits for a button on the local PC, but co-op skips it.
 - **Kart races** (c30, c31, c33-c36, between The Library and Two Betrayals): the maps give two players one kart with two seats (`kart14`). The mod adds a kart for every two players after those (one with 3-4 players, three with 7-8) beside or behind it, on level ground with nothing in between, when the script seats the
   players; if the grid is full, around the karts it added before. The first of each two drives, the other rides along. These karts have no scenario name, which is how they are found again, so checkpoints need no handling. An empty one serves two players on foot within 15 units; if nobody is, it comes to players on foot who have none, for who respawns or drove it into the water.
-  Water and lava kill everybody, every time (the scripts: two players, once each). Item boxes only work for `kart14`.
+  Water and lava kill everybody, every time (the scripts: two players, once each).
 - **Laps and results in those races** (`src/mcc/module/entry/halo1/race.cpp`, from 3 players): the scripts count checkpoints for `kart14` only (`arp14`; volumes `$const_checkpoint00` to `04`). The mod counts them for every player kart, each on its own, and answers the script's test of
   `kart14` with "is the furthest player kart ahead of `arp14`?". So the best player kart gives the lap, the place and the end of the race, a lapped or parked kart adds nothing, and the closing camera (`0xBE3F28`) shows the kart that finished. A kart that is new, or was brought to somebody on foot, takes over the progress of the
   nearest kart with a player in it. The counts are in the values of the last 8 of the 1024 `hs globals` records (`0x1C403A8`; 467 of the game's come first, then the map's, about 555 in all): part of the game state, so checkpoints, Resume and repairs carry them.
+
+- **Item boxes and the blue shell in those races** (`race.cpp`, from 3 players): the script asks whether `kart14` is in `triggerNN` and then hands out in one go: a weapon and grenades to the passenger, a shield and health to player 0 and player 1. The mod answers for every kart with a player in it; until the script's next volume test, in the same
+  tick and script thread (`0x1C403B0`, thread at `+8`), `(list_get (players) 0/1)` (`0xC57E54`) is that kart's driver and passenger and `vehicle_test_seat` (`0xB06D80`) asks that kart. A driver alone gets no weapon, as the script only arms passengers. The shell is attached (`0xB3BFB0`) to the leading player kart (a tie: the one nearest to its
+  next checkpoint), and its explosion (`0xC581AC`) goes where the shell hangs, so nothing has to be saved. The lightning shrinks everybody, but its flash is drawn on `kart14` only.
 
 ## Halo 2 (read; one failed run)
 
