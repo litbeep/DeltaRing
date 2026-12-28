@@ -319,6 +319,20 @@ namespace {
             CHECK(st.button_enabled);
             CHECK(st.button_label == L"Repair");
             CHECK(st.action == UiAction::Repair);
+            const std::wstring broken = st.status_text;
+
+            // A loader from an earlier release is normal after an automatic update, so it isn't called broken
+            in.loader_older = true;
+            st = ComputeUiState(in);
+            CHECK(st.button_enabled);
+            CHECK(st.action == UiAction::Repair);
+            CHECK(st.status_text != broken);
+
+            // Unless the mod itself is broken
+            in.files_ok = false;
+            st = ComputeUiState(in);
+            CHECK(st.action == UiAction::Repair);
+            CHECK(st.status_text == broken);
         }
         // Same version, mod missing/wrong -> Repair
         {

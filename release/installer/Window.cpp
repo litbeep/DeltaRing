@@ -647,6 +647,7 @@ namespace DeltaRing::Setup {
                     in.loader_matches_manifest = DoesLoaderMatchManifest(game_.win64_dir, latest_manifest_);
                     in.files_ok = installed_info_.mod_present && installed_info_.mod_matches &&
                                   installed_info_.loader_present && installed_info_.loader_ours;
+                    in.loader_older = installed_info_.loader_version && *installed_info_.loader_version < in.latest_version;
                 }
                 in.offline_reason = offline_reason_;
                 return ComputeUiState(in);

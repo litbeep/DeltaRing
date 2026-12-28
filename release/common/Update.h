@@ -53,6 +53,7 @@ namespace DeltaRing {
         bool mod_present = false;
         bool loader_present = false;
         bool loader_ours = false;
+        std::optional<Version> loader_version; // only of our own loader
         bool mod_matches = false;
     };
 

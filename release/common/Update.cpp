@@ -242,6 +242,8 @@ namespace DeltaRing {
             info.mod_present = FileExists(mod_path);
             info.loader_present = FileExists(loader_path);
             info.loader_ours = info.loader_present && IsOurLoader(loader_path);
+            if (info.loader_ours)
+                info.loader_version = ReadFileVersion(loader_path);
 
             Manifest saved{};
             const bool has_manifest = LoadVerifiedManifest(dir, saved);

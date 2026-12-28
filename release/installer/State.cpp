@@ -73,7 +73,9 @@ namespace DeltaRing::Setup {
                 out.button_label = L"Repair";
                 out.button_enabled = true;
                 out.action = UiAction::Repair;
-                out.status_text = L"Some DeltaRing files are missing or don't match this release.";
+                out.status_text = input.files_ok && input.loader_older
+                    ? L"DeltaRing works. Its loader is from an earlier release. Click Repair to update it."
+                    : L"Some DeltaRing files are missing or don't match this release.";
                 return out;
             }
 

@@ -23,6 +23,7 @@ namespace DeltaRing::Setup {
         std::optional<Version> installed_version;
         bool files_ok = true;
         bool loader_matches_manifest = true;
+        bool loader_older = false; // from an earlier release: the automatic update never replaces it
         bool checking = false;
         bool busy = false;
         bool latest_known = false;

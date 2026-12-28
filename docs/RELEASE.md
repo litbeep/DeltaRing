@@ -22,7 +22,7 @@ In `Halo The Master Chief Collection\MCC\Binaries\Win64`:
 4. If it is newer, or `DeltaRing.dll` is missing or damaged, a small window shows the download. "Skip" starts the game with the installed version. The new file is checked, then swapped in; an interrupted swap is put right at the next start.
 5. The mod is loaded and the game starts. Whatever goes wrong before, the game starts.
 
-**The loader never replaces itself.** A broken one would keep MCC from starting. Only Setup does it; if a release changes the loader, say in the notes that everybody should run Setup once ("Repair" or "Update").
+**The loader never replaces itself.** A broken one would keep MCC from starting. Only Setup does it; if a release changes the loader, say in the notes that everybody should run Setup once ("Repair" or "Update"). After an automatic update the installed loader is therefore from an earlier release. Setup says so and offers Repair; only a file that is really missing or damaged is called that.
 A local build with a higher version than the latest release is left alone, one with the same version is replaced: raise `VERSION` before trying a build by hand in an installed game.
 
 ## Setup
