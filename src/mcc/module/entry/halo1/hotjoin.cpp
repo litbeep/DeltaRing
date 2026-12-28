@@ -189,6 +189,7 @@ namespace Halo1::Entry::HotJoin {
         Race::Update(module);
         ReversePistol::Update(module);
         ((players_update_t)entry_update.m_pOriginal)(state);
+        Regroup::Walk(module);
         Dropout::After(module);
     }
 

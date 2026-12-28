@@ -45,6 +45,8 @@ DefOffset(OFFSET_HALO1_PF_SCRIPT_ENTER_VEHICLE, 0xB062C4) // void (int unit, int
 DefOffset(OFFSET_HALO1_PF_SCRIPT_LOAD_VEHICLE, 0xB067AC) // short (int vehicle, const char* seats, int object_list) - vehicle_load_magic
 DefOffset(OFFSET_HALO1_PF_UNIT_ANIMATE, 0xB012A8) // char (int unit, short what) - plays a unit's animation: 0x25 opens a vehicle (unit_open), 0x26 closes it
 DefOffset(OFFSET_HALO1_PF_SCRIPT_EXIT_VEHICLE, 0xB06EC8) // void (int unit) - unit_exit_vehicle
+DefOffset(OFFSET_HALO1_PF_UNIT_TRY_EXIT, 0xB07C84) // char (int unit, char force) - every way out of a seat with an animation: starts it, and the body is let go at its last frame; 0 when it can't
+DefOffset(OFFSET_HALO1_PF_ANIMATION_DECODE, 0xC41984) // int64 (char* model, char* animation, uint16 frame, pose* out) - a pose is 32 bytes per bone: rotation, place at +16, scale at +28. The model's resting pose when the animation is for another skeleton; model 0: no such test
 DefOffset(OFFSET_HALO1_PF_SCRIPT_SUSPEND, 0xB064B0) // void (int unit, char on) - unit_suspended
 DefOffset(OFFSET_HALO1_PF_SCRIPT_ADD_EQUIPMENT, 0xB1DB54) // uint* (short function, unsigned thread, char, int64) - the script function player_add_equipment itself
 DefOffset(OFFSET_HALO1_PF_ADD_EQUIPMENT, 0xAD0174) // char (int unit, short profile, char reset) - hands out a starting profile's weapons: the above, and each spawn

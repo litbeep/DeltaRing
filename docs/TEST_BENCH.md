@@ -71,6 +71,8 @@ rare moments. `respawned.py repair|resume` checks a player whose body differs be
 uv run --no-project python regroup.py missions=3,5,6 players=4 seconds=70
 uv run --no-project python regroup.py missions=4,9,10 seconds=55 "hs=4:(cutscene_map)/9:(cutscene_captain)/10:(x70_bridge)"   # and a later cutscene
 ```
+**Leaving a dropship, and videos:** `fileout.py seconds=60` (started before the mission) prints for each player when the climb out starts and ends, from which seat, and every jump of the body. `record.ps1 -Out DIR -Index 0 -Seconds 9` records a copy's window, `record.py DIR OUT.mp4 slow=2` makes the video.
+
 ## How the copies are kept apart
 All of it is off unless `DR_BENCH_PORT` is set, which only `bench.ps1` does.
 

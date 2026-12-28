@@ -97,6 +97,7 @@ namespace Halo1::Entry {
         bool StartSpot(__int64 module, int player, int participants, short start, float spot[4]);
         void Settle(__int64 module, int player); // once that player has a body
         void Update(__int64 module);             // each tick
+        void Walk(__int64 module);               // each tick, once the players' input is in
     }
 
     namespace Race { // added karts count in Cursed Halo's races (race.cpp)

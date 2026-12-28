@@ -98,6 +98,12 @@ const OffsetPatterns kHalo1Patterns[] = {
         Rel("E8 ?? ?? ?? ?? 45 8B 7E 44 44 0F B7 C6 41 8B D7 41 8B CC E8", 0x1, 0x5, 0x0)}},
     {&OFFSET_HALO1_PF_SCRIPT_EXIT_VEHICLE, 0xb06ec8, Code, {
         At("48 83 EC 28 41 83 CB FF 41 3B CB 74 ?? 0F B7 D1 41 BA D8 00 00 00", 0x0)}},
+    {&OFFSET_HALO1_PF_UNIT_TRY_EXIT, 0xb07c84, Code, {
+        At("48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 54 41 56 41 57 48 83 EC 20 40 8A F2", 0x0),
+        Rel("E8 ?? ?? ?? ?? 45 33 DB 84 C0 74 ?? B8 01 00 00 00 44 3A F8 75", 0x1, 0x5, 0x0)}},
+    {&OFFSET_HALO1_PF_ANIMATION_DECODE, 0xc41984, Code, {
+        At("48 89 5C 24 08 4C 89 4C 24 20 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 50", 0x0),
+        Rel("4C 8B CE 48 69 D0 B4 00 00 00 48 03 D1 33 C9 E8 ?? ?? ?? ??", 0x10, 0x14, 0x0)}},
     {&OFFSET_HALO1_PF_SCRIPT_SUSPEND, 0xb064b0, Code, {
         At("83 F9 FF 0F 84 ?? ?? ?? ?? 48 89 5C 24 08 48 89 7C 24 10 48 8B 1D", 0x0)}},
     {&OFFSET_HALO1_PF_SCRIPT_ADD_EQUIPMENT, 0xb1db54, Code, {

@@ -1,10 +1,11 @@
 // Halo CE missions with up to 16 players: the maps' scripts know two, (players) 0 and 1, and teleport, seat and freeze
 // only those, and a mission has two starting places. What a script does to (players) 1 (the anchor) is done for the
 // players after it (the extras) too, and a player who finds both starting places taken spawns beside a teammate. When
-// a dropship fills up, the mod attaches a second one to carry the rest. In The Pillar of Autumn the extras wake up in
-// cryotubes of their own, using the empty wall bays when no chamber is left. In kart races, there is a kart for every
-// two extras, and water and lava kill them too. All of it runs in the lockstep simulation and decides from simulation
-// state alone, so every machine does the same on the same tick; nothing is kept between ticks.
+// a dropship fills up, the mod attaches a second one to carry the rest; everybody climbs out of it with an animation, one
+// after the other. In The Pillar of Autumn the extras wake up in cryotubes of their own, using the empty wall bays when no
+// chamber is left. In kart races, there is a kart for every two extras, and water and lava kill them too. All of it runs in
+// the lockstep simulation and decides from simulation state alone, so every machine does the same on the same tick; nothing
+// is kept between ticks.
 #include "halo1.h"
 
 #include "global/Global.h"
@@ -19,7 +20,8 @@ namespace Halo1::Entry::Regroup {
                  OFFSET_HALO1_PF_OBJECT_TELEPORTED, OFFSET_HALO1_PF_START_LOCATION, OFFSET_HALO1_PF_UNIT_PLACE_AT,
                  OFFSET_HALO1_PF_TRIGGER_CONTAINS, OFFSET_HALO1_PF_COLLISION_RAY, OFFSET_HALO1_PF_TAG_GET,
                  OFFSET_HALO1_PF_PLAYER_MOVE_BESIDE, OFFSET_HALO1_PV_TAG_DATA, OFFSET_HALO1_PV_TAG_DATA_ADDRESS,
-                 OFFSET_HALO1_PF_WEAPON_STATE);
+                 OFFSET_HALO1_PF_WEAPON_STATE, OFFSET_HALO1_PF_UNIT_TRY_EXIT, OFFSET_HALO1_PV_GAME_TIME,
+                 OFFSET_HALO1_PF_ANIMATION_DECODE, OFFSET_HALO1_PF_TAG_ITERATOR_NEXT);
 
     // Separate gate so a missing offset only turns off kart races.
     ::AlphaRing::Feature kart_feature{"Halo CE kart races",
@@ -264,17 +266,31 @@ namespace Halo1::Entry::Regroup {
         return volumes + 0x60 * volume + 4;
     }
 
-    // The label of a seat in the vehicle's tag, by name or by index; null: no such seat.
-    char* SeatLabel(__int64 module, int vehicle, const char* name, int index) {
+    char* SeatBlock(__int64 module, int vehicle, int* count) {
         char* data = VehicleData(module, vehicle);
         char* tag = data ? ((char* (*)(int))(module + OFFSET_HALO1_PF_TAG_GET))(*(int*)data) : nullptr;
         char* seats = tag ? TagBlock(module, *(int*)(tag + 0x2E8)) : nullptr;
-        if (seats == nullptr) return nullptr;
-        for (int i = 0; i < *(int*)(tag + 0x2E4); ++i) { // 0x11C each, label at +4
+        if (count) *count = seats ? *(int*)(tag + 0x2E4) : 0;
+        return seats;
+    }
+
+    // The label of a seat in the vehicle's tag, by name or by index; null: no such seat.
+    char* SeatLabel(__int64 module, int vehicle, const char* name, int index) {
+        int count = 0;
+        char* seats = SeatBlock(module, vehicle, &count);
+        for (int i = 0; i < count; ++i) { // 0x11C each, label at +4
             char* label = seats + 0x11C * i + 4;
             if (name ? _stricmp(label, name) == 0 : i == index) return label;
         }
         return nullptr;
+    }
+
+    int SeatIndex(__int64 module, int vehicle, const char* name) {
+        int count = 0;
+        char* seats = SeatBlock(module, vehicle, &count);
+        for (int i = 0; i < count; ++i)
+            if (_stricmp(seats + 0x11C * i + 4, name) == 0) return i;
+        return -1;
     }
 
     constexpr int kNamedObjects = 640;
@@ -615,6 +631,12 @@ namespace Halo1::Entry::Regroup {
         return made;
     }
 
+    // On the way out of a seat: the body stays attached until the animation's last frame.
+    bool Leaving(__int64 module, int unit) {
+        char* data = ((char* (*)(int, unsigned))(module + OFFSET_HALO1_PF_OBJECT_TRY_AND_GET))(unit, 3);
+        return data && *(int*)(data + 216) != -1 && (unsigned char)data[643] == 27;
+    }
+
     // The unit sits in one of the back seats, or anywhere in an added pelican, where a player only gets through
     // SeatExtras.
     bool InBack(__int64 module, int unit) {
@@ -757,13 +779,180 @@ namespace Halo1::Entry::Regroup {
         return unit != -1 && player && teammate && Campaign(module) && InBack(module, unit);
     }
 
+    // The marines have animations for sitting in every seat and climbing out of it, players only for the front two. A
+    // marine's skeleton is a player's with one more bone, so a player can play the marines' too: see decode_animation.
+    constexpr unsigned kMarineSkeleton = 0x9F34D329, kPlayerSkeleton = 0x6CFA6498; // checksums, stock and Cursed Halo
+    constexpr int kMarineBones = 20, kPlayerBones = 19, kPonytail = 16;
+
+    bool ForMarines(const char* animation) {
+        return *(const unsigned*)(animation + 40) == kMarineSkeleton && *(const short*)(animation + 44) == kMarineBones;
+    }
+
+    // Runs for everything that moves, on several threads. The bones turn as the marine's do and keep the player's lengths;
+    // only the first one, which carries the body, moves.
+    Halo1Entry(entry_decode, OFFSET_HALO1_PF_ANIMATION_DECODE, __int64, decode_animation, char* model, char* animation,
+               unsigned short frame, void* pose) {
+        auto original = (decode_animation_t)entry_decode.m_pOriginal;
+        __int64 result = original(model, animation, frame, pose);
+        if (model == nullptr || !ForMarines(animation) || *(int*)(model + 184) != kPlayerBones ||
+            *(unsigned*)(model + 4) != kPlayerSkeleton)
+            return result;
+        struct Bone {
+            float rotation[4];
+            Point at;
+            float scale;
+        };
+        alignas(16) Bone marine[64];
+        original(nullptr, animation, frame, marine);
+        auto bones = (Bone*)pose; // holds the resting pose
+        for (int i = 0; i < kPlayerBones; ++i)
+            memcpy(bones[i].rotation, marine[i < kPonytail ? i : i + 1].rotation, sizeof bones[i].rotation);
+        bones[0].at = marine[0].at;
+        return result;
+    }
+
+    // The marines' animation for sitting in the seat with that label, or for climbing out of it.
+    bool MarineAnimation(__int64 module, const char* seat, bool out, int* graph, short* index) {
+        struct {
+            unsigned __int64 reserved0 = 0;
+            unsigned short reserved1 = 0;
+            int current = -1;
+            unsigned group = 0x616E7472; // antr
+            unsigned reserved2[3] = {};
+        } tags;
+        for (int tag; (tag = ((int (*)(void*))(module + OFFSET_HALO1_PF_TAG_ITERATOR_NEXT))(&tags)) != -1;) {
+            char* data = ((char* (*)(int))(module + OFFSET_HALO1_PF_TAG_GET))(tag);
+            char* seats = data ? TagBlock(module, *(int*)(data + 16)) : nullptr;
+            char* animations = data ? TagBlock(module, *(int*)(data + 120)) : nullptr;
+            if (seats == nullptr || animations == nullptr) continue;
+            for (int i = 0; i < *(int*)(data + 12); ++i) {
+                char* entry = seats + 100 * i;
+                if (_stricmp(entry, seat) != 0) continue;
+                // a seat lists its own animations, the 8th for getting out, and per weapon those with it, idle first
+                char* weapon = *(int*)(entry + 88) > 0 ? TagBlock(module, *(int*)(entry + 92)) : nullptr;
+                int at = out ? 8 : 0, count = out ? *(int*)(entry + 64) : weapon ? *(int*)(weapon + 152) : 0;
+                char* list = at < count ? TagBlock(module, *(int*)(out ? entry + 68 : weapon + 156)) : nullptr;
+                short found = list ? ((short*)list)[at] : -1;
+                if (found < 0 || found >= *(int*)(data + 116) || !ForMarines(animations + 180 * found)) continue;
+                *graph = tag;
+                *index = found;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void Play(char* unit, int graph, short animation) {
+        *(int*)(unit + 136) = graph;
+        *(short*)(unit + 140) = animation;
+        *(short*)(unit + 142) = 0; // frame
+    }
+
+    // Those in the back would stand in the air, in the pose of the front seat whose name theirs had as they got in.
+    void SitDown(__int64 module) {
+        auto get = (char* (*)(int, unsigned))(module + OFFSET_HALO1_PF_OBJECT_TRY_AND_GET);
+        for (int i = 0; i < kPlayers; ++i) {
+            int unit = Unit(module, i), graph = -1;
+            short animation = -1;
+            if (unit == -1 || !InBack(module, unit)) continue;
+            char* data = get(unit, 3);
+            constexpr unsigned char kGettingIn = 26, kGettingOut = 27;
+            if ((unsigned char)data[643] == kGettingIn || (unsigned char)data[643] == kGettingOut) continue;
+            const char* seat = SeatLabel(module, Vehicle(module, unit), nullptr, *(short*)(data + 720));
+            if (seat == nullptr || _stricmp(seat, kFront[0].name) == 0 || _stricmp(seat, kFront[1].name) == 0) continue;
+            char* playing = *(int*)(data + 136) != -1
+                                ? ((char* (*)(int))(module + OFFSET_HALO1_PF_TAG_GET))(*(int*)(data + 136)) : nullptr;
+            char* animations = playing ? TagBlock(module, *(int*)(playing + 120)) : nullptr;
+            short now = *(short*)(data + 140);
+            if (animations && now >= 0 && ForMarines(animations + 180 * now)) continue;
+            if (MarineAnimation(module, seat, false, &graph, &animation)) Play(data, graph, animation);
+        }
+    }
+
+    typedef char (*try_exit_t)(...); // the hook below declares the same
+
+    enum class Step { kBusy, kOut, kFailed };
+
+    // Seats the unit anew in a front seat, and out it goes from there. The game seats nobody in a taken seat, so whoever is
+    // still climbing out of this one counts as sitting elsewhere for that moment.
+    Step OutInFront(__int64 module, int unit, int leader, const char* seat, try_exit_t exit) {
+        constexpr int kGap = 8; // frames
+        int index = SeatIndex(module, leader, seat), spare = SeatIndex(module, leader, "P-riderRB");
+        char* leader_data = VehicleData(module, leader);
+        if (index == -1 || spare == -1 || leader_data == nullptr) return Step::kFailed;
+        auto get = (char* (*)(int, unsigned))(module + OFFSET_HALO1_PF_OBJECT_TRY_AND_GET);
+        int busy[8], count = 0, attached = -1;
+        for (int object = *(int*)(leader_data + 212); object != -1;) {
+            char* any = get(object, ~0u);
+            if (any == nullptr) break;
+            int next = *(int*)(any + 208);
+            char* biped = get(object, 1);
+            if (Leader(module, object) == leader) attached = object;
+            if (biped && *(short*)(biped + 720) == index) {
+                if ((unsigned char)biped[643] != 27 || *(short*)(biped + 142) < kGap) return Step::kBusy;
+                if (count == 8) return Step::kFailed;
+                busy[count++] = object;
+            }
+            object = next;
+        }
+        for (int k = 0; k < count; ++k) *(short*)(get(busy[k], 1) + 720) = (short)spare;
+        // Nor in a vehicle with an enemy on board, which the added pelican, attached to this one, may count as.
+        char *added = VehicleData(module, attached), *own = get(unit, 3);
+        short team = added ? *(short*)(added + 116) : -1;
+        if (added && own) *(short*)(added + 116) = *(short*)(own + 116);
+        ((enter_vehicle_t)entry_enter.m_pOriginal)(unit, leader, seat);
+        for (int k = 0; k < count; ++k) {
+            char* data = get(busy[k], 1);
+            if (data) *(short*)(data + 720) = (short)index;
+        }
+        added = VehicleData(module, attached);
+        if (added) *(short*)(added + 116) = team;
+        char* data = get(unit, 3);
+        if (data == nullptr || *(int*)(data + 216) != leader || *(short*)(data + 720) != index) return Step::kFailed;
+        *(short*)(data + 146) = 0; // no gliding over from the old seat, which can be in the added pelican
+        // nobody can get out while getting in, which is what the unit is doing now
+        data[643] = (char)0xFF;
+        return exit(unit, 0) != 0 ? Step::kOut : Step::kFailed;
+    }
+
+    // Out of the seat the unit is in, or, from the added pelican and where there is no animation for that, of a front one.
+    Step ClimbOut(__int64 module, int unit, try_exit_t exit) {
+        int vehicle = Vehicle(module, unit), leader = Leader(module, vehicle), graph = -1;
+        short animation = -1;
+        auto get = (char* (*)(int, unsigned))(module + OFFSET_HALO1_PF_OBJECT_TRY_AND_GET);
+        const char* seat = SeatLabel(module, vehicle, nullptr, *(short*)(get(unit, 3) + 720));
+        if (seat == nullptr) return Step::kFailed;
+        if (vehicle == leader && MarineAnimation(module, seat, true, &graph, &animation)) {
+            if (!exit(unit, 0)) return Step::kFailed;
+            Play(get(unit, 3), graph, animation);
+            return Step::kOut;
+        }
+        Step left = OutInFront(module, unit, leader, "P-riderLF", exit);
+        if (left == Step::kOut) return left;
+        Step right = OutInFront(module, unit, leader, "P-riderRF", exit);
+        return right == Step::kFailed ? left : right;
+    }
+
+    // Every way out that plays an animation: unit_exit_vehicle (after a death on board the script can mean a player in the
+    // back), vehicle_unload and the button. Those in the back wait for their turn in Update, unless nobody is in front.
+    Halo1Entry(entry_try_exit, OFFSET_HALO1_PF_UNIT_TRY_EXIT, char, try_exit, int unit, char force) {
+        auto original = (try_exit_t)entry_try_exit.m_pOriginal;
+        __int64 module = entry_try_exit.m_target - entry_try_exit.m_offset;
+        if (LeftToUpdate(module, unit)) return 0;
+        bool player = false;
+        for (int i = 0; i < kPlayers; ++i) player = player || (unit != -1 && Unit(module, i) == unit);
+        if (player && Campaign(module) && InBack(module, unit) && !Leaving(module, unit))
+            return ClimbOut(module, unit, original) == Step::kOut;
+        return original(unit, force);
+    }
+
     Halo1Entry(entry_exit, OFFSET_HALO1_PF_SCRIPT_EXIT_VEHICLE, void, exit_vehicle, int unit) {
         auto original = (exit_vehicle_t)entry_exit.m_pOriginal;
         __int64 module = entry_exit.m_target - entry_exit.m_offset;
         Party party = Extras(module);
         int vehicle = party.count > 0 && unit == party.anchor ? Vehicle(module, unit) : -1;
-        // after a death on board the script can mean a player in the back
-        if (!LeftToUpdate(module, unit)) original(unit);
+        // after a death on board the script can mean a player in the back; entry_try_exit holds those back
+        original(unit);
         if (vehicle == -1) return;
         int tube = Tube(module);
         for (int k = 0; k < party.count; ++k) {
@@ -775,23 +964,55 @@ namespace Halo1::Entry::Regroup {
         }
     }
 
-    // From a back seat a player would step out inside the pelican and be flown off. They stay seated until those the
-    // script knows are out, and are put beside one of them.
-    void Update(__int64 module) {
-        if (!entry_feature->Available() || !Campaign(module)) return;
+    // When the unit in the back gets its turn: front to back, then the added pelican.
+    int Turn(__int64 module, int unit, int index) {
+        constexpr const char* kOrder[] = {"P-riderRM",   "P-riderLM",   "P-riderRB",   "P-riderLB",
+                                          "P-riderRB01", "P-riderLB01", "P-riderRB02", "P-riderLB02"};
+        int vehicle = Vehicle(module, unit);
+        if (Leader(module, vehicle) != vehicle) return 100 + index;
+        char* data = ((char* (*)(int, unsigned))(module + OFFSET_HALO1_PF_OBJECT_TRY_AND_GET))(unit, 3);
+        const char* label = SeatLabel(module, vehicle, nullptr, *(short*)(data + 720));
+        for (int i = 0; i < 8; ++i)
+            if (label && _stricmp(label, kOrder[i]) == 0) return i;
+        return 50 + index;
+    }
+
+    // Those in the back stay seated until those in front, whom the script knows, are out or on their way. Then they follow
+    // one by one, as the marines do. Whoever is still seated when the pelican flies off is put beside a teammate.
+    void FileOut(__int64 module) {
+        constexpr float kUnderWay = 0.1f; // units a tick; one still settling in does 0.05
+        constexpr int kGap = 5;            // frames; the shortest stop, Assault on the Control Room, is 90 ticks
+        auto get = (char* (*)(int, unsigned))(module + OFFSET_HALO1_PF_OBJECT_TRY_AND_GET);
         for (int i = 0; i < kPlayers; ++i) {
             int unit = Unit(module, i);
-            if (unit == -1 || !InBack(module, unit)) continue;
-            int vehicle = Vehicle(module, unit), leader = Leader(module, vehicle), anchor = -1;
-            bool riding = false;
+            if (unit == -1 || !InBack(module, unit) || Leaving(module, unit)) continue;
+            int leader = Leader(module, Vehicle(module, unit)), anchor = -1, leaving = -1;
+            int turn = Turn(module, unit, i);
+            bool riding = false, wait = false;
             for (int k = 0; k < kPlayers; ++k) {
                 int other = Unit(module, k);
                 if (k == i || other == -1) continue;
                 int in = Vehicle(module, other);
-                riding = riding || (Leader(module, in) == leader && !InBack(module, other));
                 if (in == -1) anchor = other;
+                if (in == -1 || Leader(module, in) != leader) continue;
+                if (Leaving(module, other)) {
+                    leaving = other;
+                    wait = wait || *(short*)(get(other, 3) + 142) < kGap;
+                } else if (InBack(module, other)) {
+                    wait = wait || Turn(module, other, k) < turn;
+                } else {
+                    riding = true;
+                }
             }
-            if (riding || anchor == -1) continue;
+            if (riding || (leaving == -1 && anchor == -1)) continue;
+            Point speed = *(Point*)(VehicleData(module, leader) + 36);
+            if (speed.x * speed.x + speed.y * speed.y + speed.z * speed.z < kUnderWay * kUnderWay) {
+                if (wait) continue;
+                Step step = ClimbOut(module, unit, (try_exit_t)entry_try_exit.m_pOriginal);
+                if (step == Step::kOut) Log(module, i, "climbs out", leaving != -1 ? leaving : anchor);
+                if (step != Step::kFailed) continue;
+            }
+            if (anchor == -1) continue;
             Point at = Origin(module, anchor), spot;
             int player = *(unsigned short*)Record(module, i) << 16 | i;
             ((bool (*)(int, int, Point*))(module + OFFSET_HALO1_PF_PLAYER_MOVE_BESIDE))(player, anchor, &at);
@@ -803,6 +1024,82 @@ namespace Halo1::Entry::Regroup {
             }
             Log(module, i, "left the back seat", anchor);
         }
+    }
+
+    // The pelican at least three players sit in or climbed out of, `unit` last of all `ticks` ago; -1: none.
+    int LeftPelican(__int64 module, int unit, int* ticks) {
+        auto get = (char* (*)(int, unsigned))(module + OFFSET_HALO1_PF_OBJECT_TRY_AND_GET);
+        char *data = get(unit, 3), *time = *(char**)(module + OFFSET_HALO1_PV_GAME_TIME);
+        int last = data ? *(int*)(data + 784) : -1, count = 0; // the vehicle left last, and when
+        if (last == -1 || time == nullptr || VehicleData(module, last) == nullptr || !IsPelican(module, last)) return -1;
+        *ticks = *(int*)(time + 12) - *(int*)(data + 788);
+        for (int i = 0; i < kPlayers; ++i) {
+            char* other = Unit(module, i) != -1 ? get(Unit(module, i), 3) : nullptr;
+            count += other && (*(int*)(other + 216) != -1 ? Leader(module, *(int*)(other + 216)) : *(int*)(other + 784)) == last;
+        }
+        return count >= 3 ? last : -1;
+    }
+
+    constexpr int kLongestWalk = 70; // ticks
+
+    // Everybody lands on the same spot. Whoever has just done so and doesn't touch the stick takes some steps away from the
+    // pelican, each in another direction, as the scripts have the marines do.
+    void Walk(__int64 module) {
+        if (!entry_feature->Available() || !Campaign(module) || Records(module) < 3) return;
+        for (int i = 0; i < kPlayers; ++i) {
+            int unit = Unit(module, i), ticks = 0;
+            if (unit == -1 || Vehicle(module, unit) != -1) continue;
+            int pelican = LeftPelican(module, unit, &ticks);
+            if (pelican == -1 || ticks < 0 || ticks >= kLongestWalk) continue;
+            Point at = Origin(module, unit);
+            if (ticks > 18 + i % 3 * 8 && !Crowded(module, unit, at)) continue; // further only to get clear of the others
+            char* data = ((char* (*)(int, unsigned))(module + OFFSET_HALO1_PF_OBJECT_TRY_AND_GET))(unit, 3);
+            Point *stick = (Point*)(data + 600), aim = *(Point*)(data + 516); // ahead, left, up; as seen along the aim
+            if (stick->x != 0 || stick->y != 0) continue;
+            Point back = *(Point*)(VehicleData(module, pelican) + 48); // the way out is behind
+            float length = std::sqrt(aim.x * aim.x + aim.y * aim.y);
+            if (length < 0.01f) continue;
+            float turn = (float)(i * 7 % kPlayers) / (kPlayers - 1) * 2.4f - 1.2f; // radians
+            float way = std::atan2(-back.y, -back.x) + turn;
+            constexpr float kStep = 0.6f;
+            Point ahead{};
+            bool open = false;
+            for (float aside : {0.0f, 0.5f, -0.5f, 1.0f, -1.0f, 1.5f, -1.5f}) {
+                ahead = {std::cos(way + aside), std::sin(way + aside), 0};
+                open = !Ray(module, {at.x, at.y, at.z + 0.3f}, {ahead.x * kStep, ahead.y * kStep, 0}, unit, nullptr) &&
+                       Ground(module, {at.x + ahead.x * kStep, at.y + ahead.y * kStep, at.z}, unit);
+                if (open) break;
+            }
+            if (!open) continue;
+            stick->x = (ahead.x * aim.x + ahead.y * aim.y) / length;
+            stick->y = (ahead.y * aim.x - ahead.x * aim.y) / length;
+        }
+    }
+
+    // Who still stands in somebody afterwards is put beside them.
+    void MakeRoom(__int64 module) {
+        if (Records(module) < 3) return;
+        for (int i = 0; i < kPlayers; ++i) {
+            int unit = Unit(module, i), ticks = 0;
+            if (unit == -1 || Vehicle(module, unit) != -1) continue;
+            if (LeftPelican(module, unit, &ticks) == -1 || ticks != kLongestWalk) continue;
+            Point at = Origin(module, unit), spot;
+            for (int k = 0; k < kPlayers; ++k) {
+                int other = Unit(module, k);
+                if (other == -1 || other == unit || Vehicle(module, other) != -1) continue;
+                Point there = Origin(module, other);
+                if (std::abs(at.z - there.z) > 1.0f || std::hypot(at.x - there.x, at.y - there.y) > 0.3f) continue;
+                if (FindSpotNear(module, unit, other, &spot)) Log(module, i, "makes room", other);
+                break;
+            }
+        }
+    }
+
+    void Update(__int64 module) {
+        if (!entry_feature->Available() || !Campaign(module)) return;
+        SitDown(module);
+        FileOut(module);
+        MakeRoom(module);
         if (!kart_feature.Available() || Records(module) < 3) return;
         int kart = Kart(module);
         if (kart == -1) return;
