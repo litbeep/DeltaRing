@@ -1,8 +1,9 @@
-// Halo CE missions with 3-4 players: the maps' scripts know two, (players) 0 and 1, and teleport, seat and freeze
+// Halo CE missions with up to 16 players: the maps' scripts know two, (players) 0 and 1, and teleport, seat and freeze
 // only those, and a mission has two starting places. What a script does to (players) 1 (the anchor) is done for the
-// players after it (the extras) too, and a player who finds both starting places taken spawns beside a teammate. In
-// The Pillar of Autumn the extras wake up in cryotubes of their own. In kart races, there is a kart for every two
-// extras, and water and lava kill them too. All of it runs in the lockstep simulation and decides from simulation
+// players after it (the extras) too, and a player who finds both starting places taken spawns beside a teammate. When
+// a dropship fills up, the mod attaches a second one to carry the rest. In The Pillar of Autumn the extras wake up in
+// cryotubes of their own, using the empty wall bays when no chamber is left. In kart races, there is a kart for every
+// two extras, and water and lava kill them too. All of it runs in the lockstep simulation and decides from simulation
 // state alone, so every machine does the same on the same tick; nothing is kept between ticks.
 #include "halo1.h"
 
@@ -17,7 +18,8 @@ namespace Halo1::Entry::Regroup {
                  OFFSET_HALO1_PV_SCENARIO, OFFSET_HALO1_PF_OBJECT_GET_ORIGIN, OFFSET_HALO1_PF_OBJECT_TRY_AND_GET,
                  OFFSET_HALO1_PF_OBJECT_TELEPORTED, OFFSET_HALO1_PF_START_LOCATION, OFFSET_HALO1_PF_UNIT_PLACE_AT,
                  OFFSET_HALO1_PF_TRIGGER_CONTAINS, OFFSET_HALO1_PF_COLLISION_RAY, OFFSET_HALO1_PF_TAG_GET,
-                 OFFSET_HALO1_PF_PLAYER_MOVE_BESIDE, OFFSET_HALO1_PV_TAG_DATA, OFFSET_HALO1_PV_TAG_DATA_ADDRESS);
+                 OFFSET_HALO1_PF_PLAYER_MOVE_BESIDE, OFFSET_HALO1_PV_TAG_DATA, OFFSET_HALO1_PV_TAG_DATA_ADDRESS,
+                 OFFSET_HALO1_PF_WEAPON_STATE);
 
     // Separate gate so a missing offset only turns off kart races.
     ::AlphaRing::Feature kart_feature{"Halo CE kart races",
@@ -26,10 +28,16 @@ namespace Halo1::Entry::Regroup {
                                        OFFSET_HALO1_PF_OBJECT_SET_POSITION, OFFSET_HALO1_PF_OBJECT_TELEPORTED}};
 
     // The same for the cryotubes.
-    ::AlphaRing::Feature tube_feature{"Halo CE cryotubes for players 3 and 4",
+    ::AlphaRing::Feature tube_feature{"Halo CE cryotubes for extra players",
                                       {OFFSET_HALO1_PV_OBJECTS, OFFSET_HALO1_PV_NAMED_OBJECTS,
                                        OFFSET_HALO1_PF_OBJECT_PLACEMENT_DATA_NEW, OFFSET_HALO1_PF_OBJECT_NEW,
                                        OFFSET_HALO1_PF_OBJECT_DELETE, OFFSET_HALO1_PF_UNIT_ANIMATE}};
+
+    // And for the second dropship attached when the first one is full.
+    ::AlphaRing::Feature wingman_feature{"Halo CE second dropship",
+                                         {OFFSET_HALO1_PV_OBJECTS, OFFSET_HALO1_PF_OBJECT_PLACEMENT_DATA_NEW,
+                                          OFFSET_HALO1_PF_OBJECT_NEW, OFFSET_HALO1_PF_OBJECT_DELETE,
+                                          OFFSET_HALO1_PF_SCRIPT_ATTACH, OFFSET_HALO1_PF_OBJECT_SET_POSITION}};
 
     bool Campaign(__int64 module) { return *(void**)(module + OFFSET_HALO1_PV_GAME_ENGINE) == nullptr; }
 
@@ -85,6 +93,7 @@ namespace Halo1::Entry::Regroup {
 
     bool Ray(__int64 module, Point from, Point vector, int ignore, int* object) {
         alignas(16) char result[256] = {};
+        *(int*)(result + 0x38) = -1; // the engine only writes it for an object, not for the ground or a wall
         bool hit = ((char (*)(int, Point*, Point*, int, void*))(module + OFFSET_HALO1_PF_COLLISION_RAY))(
                        0x20C3A0, &from, &vector, ignore, result) != 0;
         if (object) *object = *(int*)(result + 0x38);
@@ -95,29 +104,55 @@ namespace Halo1::Entry::Regroup {
         return ((char* (*)(int, unsigned))(module + OFFSET_HALO1_PF_OBJECT_TRY_AND_GET))(object, 2);
     }
 
-    // Something to stand on that won't drive or fly off.
-    bool Ground(__int64 module, Point at, int ignore) {
+    // A unit or vehicle directly beneath `at`.
+    bool OnBody(__int64 module, Point at, int ignore) {
         int object = -1;
-        return Ray(module, {at.x, at.y, at.z + 0.2f}, {0, 0, -1.0f}, ignore, &object) &&
-               (object == -1 || VehicleData(module, object) == nullptr);
+        auto unit_or_vehicle = (char* (*)(int, unsigned))(module + OFFSET_HALO1_PF_OBJECT_TRY_AND_GET);
+        return Ray(module, {at.x, at.y, at.z + 0.2f}, {0, 0, -1.0f}, ignore, &object) && object != -1 &&
+               unit_or_vehicle(object, 3) != nullptr;
     }
 
-    // In sight of the anchor, on ground if the anchor is, and in no trigger volume the anchor isn't in, so nobody sets
-    // off a script the group hasn't reached. `unit` is who stands at `at`, -1: nobody yet.
-    bool GoodSpot(__int64 module, int unit, Point at, int anchor) {
+    // Something to stand on that isn't a unit or vehicle, so nobody spawns on another's head or on something moving.
+    bool Ground(__int64 module, Point at, int ignore) {
+        int object = -1;
+        auto unit_or_vehicle = (char* (*)(int, unsigned))(module + OFFSET_HALO1_PF_OBJECT_TRY_AND_GET);
+        return Ray(module, {at.x, at.y, at.z + 0.2f}, {0, 0, -1.0f}, ignore, &object) &&
+               (object == -1 || unit_or_vehicle(object, 3) == nullptr);
+    }
+
+    // In sight of the anchor, on ground if the anchor is (and never on a body), and in no trigger volume the anchor
+    // (or `group`, if given) isn't in, so nobody sets off a script the group hasn't reached. `unit` is who stands at
+    // `at`, -1: nobody yet.
+    bool GoodSpot(__int64 module, int unit, Point at, int anchor, int group = -1) {
         Point near_ = Origin(module, anchor);
         int object = -1;
         if (Ray(module, {near_.x, near_.y, near_.z + 0.3f}, {at.x - near_.x, at.y - near_.y, at.z - near_.z}, anchor,
                 &object) &&
             (unit == -1 || object != unit))
             return false;
-        if (!Ground(module, at, unit) && Ground(module, near_, anchor)) return false;
+        if (!Ground(module, at, unit) && (OnBody(module, at, unit) || Ground(module, near_, anchor))) return false;
         char* scenario = *(char**)(module + OFFSET_HALO1_PV_SCENARIO);
         int volumes = scenario ? *(int*)(scenario + 0x360) : 0;
         auto contains = (char (*)(short, Point*))(module + OFFSET_HALO1_PF_TRIGGER_CONTAINS);
+        Point group_at = group != -1 && group != anchor ? Origin(module, group) : near_;
         for (int i = 0; i < volumes; ++i)
-            if (contains((short)i, &at) && !contains((short)i, &near_)) return false;
+            if (contains((short)i, &at) &&
+                (!contains((short)i, &near_) || (group != -1 && group != anchor && !contains((short)i, &group_at))))
+                return false;
         return true;
+    }
+
+    // A player other than `unit`, on foot, is too close to `at` (within `elbow` horizontally and 1.0 vertically).
+    bool Crowded(__int64 module, int unit, Point at, float elbow = 0.5f) {
+        float limit2 = elbow * elbow;
+        for (int i = 0; i < kPlayers; ++i) {
+            int other = Unit(module, i);
+            if (other == -1 || other == unit || Vehicle(module, other) != -1) continue;
+            Point there = Origin(module, other);
+            float dx = at.x - there.x, dy = at.y - there.y;
+            if (dx * dx + dy * dy < limit2 && std::abs(at.z - there.z) < 1.0f) return true;
+        }
+        return false;
     }
 
     // The engine's placement: true when a body fits at the point and sees `beside`; unit -1 only tests.
@@ -127,19 +162,45 @@ namespace Halo1::Entry::Regroup {
     }
 
     // The nearest good spot around the anchor, tested before anything moves; `unit` is put there unless it's -1.
-    // `any`: one where a body just fits will do.
-    bool FindSpot(__int64 module, int unit, int anchor, Point* spot, bool any = false) {
+    // `any`: one where a body fits without standing on anybody or overlapping closer than 0.3 will do.
+    bool FindSpot(__int64 module, int unit, int anchor, Point* spot, bool any = false, int group = -1) {
         constexpr float kAround[8][2] = {{1, 0},  {0.7071f, 0.7071f},   {0, 1},  {-0.7071f, 0.7071f},
                                          {-1, 0}, {-0.7071f, -0.7071f}, {0, -1}, {0.7071f, -0.7071f}};
+        constexpr float kWide[16][2] = {
+            {1, 0},        {0.9239f, 0.3827f},   {0.7071f, 0.7071f},   {0.3827f, 0.9239f},
+            {0, 1},        {-0.3827f, 0.9239f},  {-0.7071f, 0.7071f},  {-0.9239f, 0.3827f},
+            {-1, 0},       {-0.9239f, -0.3827f}, {-0.7071f, -0.7071f}, {-0.3827f, -0.9239f},
+            {0, -1},       {0.3827f, -0.9239f},  {0.7071f, -0.7071f},  {0.9239f, -0.3827f}};
         Point center = Origin(module, anchor);
+        auto try_spot = [&](Point at) {
+            if (Crowded(module, unit, at, any ? 0.3f : 0.5f)) return false;
+            if (!PlaceAt(module, -1, anchor, at)) return false;
+            if (any ? OnBody(module, at, unit) : !GoodSpot(module, unit, at, anchor, group)) return false;
+            if (unit != -1 && !PlaceAt(module, unit, anchor, at)) return false;
+            *spot = at;
+            return true;
+        };
         for (float radius : {0.7f, 1.1f, 1.6f})
-            for (auto& way : kAround) {
-                Point at{center.x + way[0] * radius, center.y + way[1] * radius, center.z + 0.1f};
-                if (!PlaceAt(module, -1, anchor, at) || (!any && !GoodSpot(module, unit, at, anchor))) continue;
-                if (unit != -1 && !PlaceAt(module, unit, anchor, at)) continue;
-                *spot = at;
-                return true;
-            }
+            for (auto& way : kAround)
+                if (try_spot({center.x + way[0] * radius, center.y + way[1] * radius, center.z + 0.1f})) return true;
+        for (float radius : {2.2f, 2.8f})
+            for (auto& way : kWide)
+                if (try_spot({center.x + way[0] * radius, center.y + way[1] * radius, center.z + 0.1f})) return true;
+        return false;
+    }
+
+    // Around the anchor first, then around each other player on foot within 8 units of it (record order).
+    bool FindSpotNear(__int64 module, int unit, int anchor, Point* spot) {
+        if (FindSpot(module, unit, anchor, spot)) return true;
+        Point origin = Origin(module, anchor);
+        for (int i = 0; i < kPlayers; ++i) {
+            int other = Unit(module, i);
+            if (other == -1 || other == unit || other == anchor || Vehicle(module, other) != -1) continue;
+            Point there = Origin(module, other);
+            float x = there.x - origin.x, y = there.y - origin.y, z = there.z - origin.z;
+            if (x * x + y * y + z * z > 8.0f * 8.0f) continue;
+            if (FindSpot(module, unit, other, spot, false, anchor)) return true;
+        }
         return false;
     }
 
@@ -177,10 +238,12 @@ namespace Halo1::Entry::Regroup {
             int unit = Unit(module, party.index[k]);
             const char* what = "teleported";
             Point spot;
-            if (unit != -1 && Unit(module, party.anchor_index) == party.anchor &&
-                !GoodSpot(module, unit, Origin(module, unit), party.anchor))
-                what = FindSpot(module, unit, party.anchor, &spot) ? "teleported beside the anchor"
-                                                                  : "teleported, no good spot";
+            if (unit != -1 && Unit(module, party.anchor_index) == party.anchor) {
+                Point at = Origin(module, unit);
+                if (!GoodSpot(module, unit, at, party.anchor) || Crowded(module, unit, at))
+                    what = FindSpotNear(module, unit, party.anchor, &spot) ? "teleported beside the anchor"
+                                                                           : "teleported, no good spot";
+            }
             Log(module, party.index[k], what, party.anchor);
         }
     }
@@ -269,7 +332,8 @@ namespace Halo1::Entry::Regroup {
     }
 
     // The room's other chambers are machines with the tube's model but no seat. The nearest one becomes a tube,
-    // one in front of the anchor's tube if there is any: the cutscene shows those.
+    // one in front of the anchor's tube if there is any: the cutscene shows those. When no chamber is left, an empty
+    // wall bay in the cryo room is used instead.
     int SpawnTube(__int64 module, int tube) {
         auto tag_of = (char* (*)(int))(module + OFFSET_HALO1_PF_TAG_GET);
         auto get = (char* (*)(int, unsigned))(module + OFFSET_HALO1_PF_OBJECT_TRY_AND_GET);
@@ -278,6 +342,11 @@ namespace Halo1::Entry::Regroup {
         int tag = *(int*)tube_data, chamber = -1;
         int model = *(int*)(tag_of(tag) + kModel);
         Point from = Origin(module, tube), facing = *(Point*)(tube_data + 48);
+        auto score = [&](Point at) {
+            float x = at.x - from.x, y = at.y - from.y, distance = x * x + y * y;
+            constexpr float kBehind = 1e6f;
+            return x * facing.x + y * facing.y < 0 ? distance + kBehind : distance;
+        };
         float nearest = 0;
         EachObject(module, kMachine, [&](int object) {
             char* data = get(object, 1u << kMachine);
@@ -290,24 +359,65 @@ namespace Halo1::Entry::Regroup {
                 taken = SpareTube(module, tube, vehicle) && std::abs(there.x - at.x) + std::abs(there.y - at.y) < 0.1f;
                 return taken;
             });
-            float x = at.x - from.x, y = at.y - from.y, distance = x * x + y * y;
-            constexpr float kBehind = 1e6f;
-            if (x * facing.x + y * facing.y < 0) distance += kBehind;
+            float distance = score(at);
             if (!taken && (chamber == -1 || distance < nearest)) {
                 chamber = object;
                 nearest = distance;
             }
             return false;
         });
-        if (chamber == -1) return -1;
-        char* data = get(chamber, 1u << kMachine);
+        Point spot{}, forward{}, up{0, 0, 1};
+        if (chamber != -1) {
+            char* data = get(chamber, 1u << kMachine);
+            spot = Origin(module, chamber);
+            forward = *(Point*)(data + 48);
+            up = *(Point*)(data + 60);
+        } else {
+            // Only where cryotube_2 stands in the stock map and in Cursed Halo.
+            if (std::abs(from.x + 56.43f) > 0.3f || std::abs(from.y + 0.4f) > 0.3f) return -1;
+            constexpr float kBayX[] = {-53.17f, -54.07f, -54.87f, -55.77f, -56.57f, -57.97f,
+                                       -58.77f, -59.67f, -60.47f, -61.37f, -62.17f};
+            constexpr float kBayY[2] = {-4.67f, 4.67f};
+            bool found = false;
+            for (float y : kBayY) {
+                Point wall_facing{0, y < 0 ? 1.0f : -1.0f, 0};
+                for (float x : kBayX) {
+                    Point at{x, y, from.z};
+                    bool taken = false;
+                    EachObject(module, 1, [&](int vehicle) {
+                        char* data = VehicleData(module, vehicle);
+                        if (data == nullptr || *(int*)data != tag) return false;
+                        Point there = Origin(module, vehicle);
+                        taken = std::abs(there.x - at.x) + std::abs(there.y - at.y) < 0.4f;
+                        return taken;
+                    });
+                    if (!taken)
+                        EachObject(module, kMachine, [&](int object) {
+                            char* data = get(object, 1u << kMachine);
+                            char* its_tag = data ? tag_of(*(int*)data) : nullptr;
+                            if (its_tag == nullptr || *(int*)(its_tag + kModel) != model) return false;
+                            Point there = Origin(module, object);
+                            taken = std::abs(there.x - at.x) + std::abs(there.y - at.y) < 0.4f;
+                            return taken;
+                        });
+                    float distance = score(at);
+                    if (!taken && (!found || distance < nearest)) {
+                        spot = at;
+                        forward = wall_facing;
+                        nearest = distance;
+                        found = true;
+                    }
+                }
+            }
+            if (!found) return -1;
+        }
         alignas(16) char placement[0x100] = {}; // object_placement_data is 0x8C bytes
         ((void (*)(void*, int, int))(module + OFFSET_HALO1_PF_OBJECT_PLACEMENT_DATA_NEW))(placement, tag, -1);
-        *(Point*)(placement + 0x1C) = Origin(module, chamber);
-        *(Point*)(placement + 0x38) = *(Point*)(data + 48);
-        *(Point*)(placement + 0x44) = *(Point*)(data + 60);
+        *(Point*)(placement + 0x1C) = spot;
+        *(Point*)(placement + 0x38) = forward;
+        *(Point*)(placement + 0x44) = up;
         int made = ((int (*)(void*))(module + OFFSET_HALO1_PF_OBJECT_NEW))(placement);
-        if (made != -1) ((void (*)(int))(module + OFFSET_HALO1_PF_OBJECT_DELETE))(chamber);
+        if (made != -1 && chamber != -1) ((void (*)(int))(module + OFFSET_HALO1_PF_OBJECT_DELETE))(chamber);
         return made;
     }
 
@@ -453,10 +563,64 @@ namespace Halo1::Entry::Regroup {
         return (*(const unsigned*)(label - 4) & 4) != 0 || (length >= 6 && _strnicmp(label + length - 6, "driver", 6) == 0);
     }
 
-    // The unit sits in one of the back seats, where a player only gets through SeatExtras.
+    bool IsPelican(__int64 module, int vehicle) { return SeatLabel(module, vehicle, "P-riderLF") != nullptr; }
+
+    // For a wingman pelican attached to its leader, the leader; otherwise the vehicle itself (-1 for -1).
+    int Leader(__int64 module, int vehicle) {
+        if (vehicle == -1) return -1;
+        char* data = VehicleData(module, vehicle);
+        int parent = data ? *(int*)(data + 216) : -1;
+        char* parent_data = parent != -1 ? VehicleData(module, parent) : nullptr;
+        if (parent_data && *(int*)parent_data == *(int*)data && IsPelican(module, parent)) return parent;
+        return vehicle;
+    }
+
+    int Wingman(__int64 module, int vehicle) {
+        int found = -1;
+        EachObject(module, 1, [&](int handle) {
+            if (handle != vehicle && Leader(module, handle) == vehicle) {
+                found = handle;
+                return true;
+            }
+            return false;
+        });
+        return found;
+    }
+
+    // Attaches a second pelican behind and above `vehicle`; it follows the parent and is deleted with it.
+    int SpawnWingman(__int64 module, int vehicle) {
+        if (!wingman_feature.Available()) return -1;
+        char* data = VehicleData(module, vehicle);
+        if (data == nullptr) return -1;
+        constexpr Point kWingman{-9.0f, 0.0f, 3.0f};
+        Point at = Origin(module, vehicle);
+        alignas(16) char placement[0x100] = {}; // object_placement_data is 0x8C bytes
+        ((void (*)(void*, int, int))(module + OFFSET_HALO1_PF_OBJECT_PLACEMENT_DATA_NEW))(placement, *(int*)data, -1);
+        *(Point*)(placement + 0x1C) = {at.x + kWingman.x, at.y + kWingman.y, at.z + kWingman.z};
+        *(Point*)(placement + 0x38) = *(Point*)(data + 48);
+        *(Point*)(placement + 0x44) = *(Point*)(data + 60);
+        int made = ((int (*)(void*))(module + OFFSET_HALO1_PF_OBJECT_NEW))(placement);
+        if (made == -1) return -1;
+        ((__int64 (*)(int, const char*, int, const char*))(module + OFFSET_HALO1_PF_SCRIPT_ATTACH))(vehicle, "", made,
+                                                                                                  "");
+        Point local = kWingman, forward{1, 0, 0}, up{0, 0, 1};
+        ((void (*)(int, Point*, Point*, Point*))(module + OFFSET_HALO1_PF_OBJECT_SET_POSITION))(made, &local, &forward,
+                                                                                                &up);
+        char* made_data = VehicleData(module, made);
+        if (made_data == nullptr || *(int*)(made_data + 216) != vehicle) {
+            ((void (*)(int))(module + OFFSET_HALO1_PF_OBJECT_DELETE))(made);
+            return -1;
+        }
+        *(unsigned*)(made_data + 468) |= 0x2000; // players cannot climb in by themselves
+        return made;
+    }
+
+    // The unit sits in one of the back seats, or anywhere in an added pelican, where a player only gets through
+    // SeatExtras.
     bool InBack(__int64 module, int unit) {
         int vehicle = Vehicle(module, unit);
         if (vehicle == -1) return false;
+        if (Leader(module, vehicle) != vehicle) return true;
         char* data = ((char* (*)(int, unsigned))(module + OFFSET_HALO1_PF_OBJECT_TRY_AND_GET))(unit, 3);
         const char* label = SeatLabel(module, vehicle, nullptr, *(short*)(data + 720));
         for (auto& seat : kBack)
@@ -495,7 +659,7 @@ namespace Halo1::Entry::Regroup {
             }
             bool in_spare = false;
             for (int s = 0; s < spares.count && !in_spare; ++s) in_spare = in == spares.handle[s];
-            if (in == vehicle || in_spare) continue;
+            if (in == vehicle || in_spare || Leader(module, in) == vehicle) continue;
             if (spares.count > 0) {
                 bool seated = false;
                 for (int s = 0; s < spares.count && !seated; ++s) {
@@ -510,31 +674,53 @@ namespace Halo1::Entry::Regroup {
                     continue;
                 }
             }
-            auto sit = [&](const Seat& seat) {
-                char* label = seat.as ? SeatLabel(module, vehicle, seat.name) : nullptr;
+            auto sit = [&](int target, const Seat& seat) {
+                char* label = seat.as ? SeatLabel(module, target, seat.name) : nullptr;
                 if (seat.as && label == nullptr) return false;
                 char name[32];
                 if (label) {
                     memcpy(name, label, sizeof name);
                     strcpy_s(label, sizeof name, seat.as);
                 }
-                ((void (*)(int, int, const char*))enter)(unit, vehicle, seat.as ? seat.as : seat.name);
+                ((void (*)(int, int, const char*))enter)(unit, target, seat.as ? seat.as : seat.name);
                 if (label) memcpy(label, name, sizeof name);
-                return Vehicle(module, unit) == vehicle;
+                return Vehicle(module, unit) == target;
             };
-            bool seated = false;
-            for (auto& seat : kFront) seated = seated || sit(seat);
+            bool seated = false, in_second = false;
+            for (auto& seat : kFront) seated = seated || sit(vehicle, seat);
             if (HotJoin::Available()) // its hook runs Update, the way out of these
-                for (int n = 0; n < 8 && !seated; ++n) seated = sit(kBack[(k + n) % 8]);
+                for (int n = 0; n < 8 && !seated; ++n) seated = sit(vehicle, kBack[(k + n) % 8]);
+            if (!seated && Records(module) >= 3 && IsPelican(module, vehicle) && HotJoin::Available()) {
+                int second = Wingman(module, vehicle);
+                if (second == -1) second = SpawnWingman(module, vehicle);
+                if (second != -1) {
+                    for (auto& seat : kFront) in_second = in_second || sit(second, seat);
+                    for (int n = 0; n < 8 && !in_second; ++n) in_second = sit(second, kBack[(k + n) % 8]);
+                    seated = in_second;
+                }
+            }
             // Not a pelican, such as the warthog a mod's cutscene drives in: any seat a player can sit in but the driver's.
             constexpr int kMostSeats = 32;
             for (int n = 0; n < kMostSeats && !seated && before != vehicle; ++n) {
                 const char* label = SeatLabel(module, vehicle, nullptr, n);
                 if (label == nullptr) break;
-                if (label[0] != 0 && strnlen(label, 32) < 32 && !IsDriver(label)) seated = sit({label, nullptr});
+                if (label[0] != 0 && strnlen(label, 32) < 32 && !IsDriver(label))
+                    seated = sit(vehicle, {label, nullptr});
             }
-            Log(module, party.index[k], seated ? "seated with the anchor" : "found no seat", party.anchor);
+            Log(module, party.index[k],
+                in_second ? "seated in a second dropship" : (seated ? "seated with the anchor" : "found no seat"),
+                party.anchor);
         }
+    }
+
+    // In a back seat no weapon counts as usable, for want of an animation. When the one in hand is empty (Cursed Halo's
+    // fists always are), the HUD looks for another to swap to, gets none and asks for its state all the same: the game
+    // crashed. None has an empty state.
+    Halo1Entry(entry_weapon_state, OFFSET_HALO1_PF_WEAPON_STATE, void, weapon_state, int weapon, void* state) {
+        if (weapon == -1)
+            memset(state, 0, 32);
+        else
+            ((weapon_state_t)entry_weapon_state.m_pOriginal)(weapon, state);
     }
 
     int AnchorVehicle(__int64 module) {
@@ -596,13 +782,13 @@ namespace Halo1::Entry::Regroup {
         for (int i = 0; i < kPlayers; ++i) {
             int unit = Unit(module, i);
             if (unit == -1 || !InBack(module, unit)) continue;
-            int vehicle = Vehicle(module, unit), anchor = -1;
+            int vehicle = Vehicle(module, unit), leader = Leader(module, vehicle), anchor = -1;
             bool riding = false;
             for (int k = 0; k < kPlayers; ++k) {
                 int other = Unit(module, k);
                 if (k == i || other == -1) continue;
                 int in = Vehicle(module, other);
-                riding = riding || (in == vehicle && !InBack(module, other));
+                riding = riding || (Leader(module, in) == leader && !InBack(module, other));
                 if (in == -1) anchor = other;
             }
             if (riding || anchor == -1) continue;
@@ -610,8 +796,11 @@ namespace Halo1::Entry::Regroup {
             int player = *(unsigned short*)Record(module, i) << 16 | i;
             ((bool (*)(int, int, Point*))(module + OFFSET_HALO1_PF_PLAYER_MOVE_BESIDE))(player, anchor, &at);
             if (Vehicle(module, unit) != -1) continue; // again next tick
-            if (Unit(module, i) == unit && !GoodSpot(module, unit, Origin(module, unit), anchor))
-                FindSpot(module, unit, anchor, &spot);
+            if (Unit(module, i) == unit) {
+                Point landed = Origin(module, unit);
+                if (!GoodSpot(module, unit, landed, anchor) || Crowded(module, unit, landed))
+                    FindSpotNear(module, unit, anchor, &spot);
+            }
             Log(module, i, "left the back seat", anchor);
         }
         if (!kart_feature.Available() || Records(module) < 3) return;
@@ -793,7 +982,8 @@ namespace Halo1::Entry::Regroup {
                 near_ = near_ || x * x + y * y + z * z < kLeftBehind * kLeftBehind;
             }
             if (near_) continue;
-            bool moved = FindSpot(module, unit, party.anchor, &spot) || FindSpot(module, unit, party.anchor, &spot, true);
+            bool moved = FindSpotNear(module, unit, party.anchor, &spot) ||
+                         FindSpot(module, unit, party.anchor, &spot, true);
             Log(module, party.index[k], moved ? "caught up after a cutscene" : "left behind by a cutscene, no good spot",
                 party.anchor);
         }

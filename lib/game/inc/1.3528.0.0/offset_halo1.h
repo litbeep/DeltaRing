@@ -48,6 +48,7 @@ DefOffset(OFFSET_HALO1_PF_SCRIPT_EXIT_VEHICLE, 0xB06EC8) // void (int unit) - un
 DefOffset(OFFSET_HALO1_PF_SCRIPT_SUSPEND, 0xB064B0) // void (int unit, char on) - unit_suspended
 DefOffset(OFFSET_HALO1_PF_SCRIPT_ADD_EQUIPMENT, 0xB1DB54) // uint* (short function, unsigned thread, char, int64) - the script function player_add_equipment itself
 DefOffset(OFFSET_HALO1_PF_ADD_EQUIPMENT, 0xAD0174) // char (int unit, short profile, char reset) - hands out a starting profile's weapons: the above, and each spawn
+DefOffset(OFFSET_HALO1_PF_WEAPON_STATE, 0xB7693C) // void (int weapon, void* state) - age, magazines and rounds for the HUD, 32 bytes at the callers; reads object 0xFFFF for -1
 DefOffset(OFFSET_HALO1_PF_CINEMATIC_STOP, 0xAC706C) // void (int64) - cinematic_stop, only scripts call it
 DefOffset(OFFSET_HALO1_PF_UNIT_PLACE_AT, 0xBB019C) // char (int unit, int beside, float* point, int64, float spread, char, int64, char) - moves the unit there if a body fits and, with beside, sees it; unit -1 only tests
 DefOffset(OFFSET_HALO1_PF_TRIGGER_CONTAINS, 0xB720A0) // char (short trigger_volume, float* point)

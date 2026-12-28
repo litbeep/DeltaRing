@@ -81,6 +81,8 @@ const OffsetPatterns kHalo1Patterns[] = {
     {&OFFSET_HALO1_PV_RESPAWN_TICKS, 0x2b2373e, Data, {
         Rel("0F B7 05 ?? ?? ?? ?? 0F B7 C8 66 FF C0 66 89 05 ?? ?? 05 02 66 83 F9 5A", 0x3, 0x7, 0x0),
         Rel("40 88 3D ?? ?? ?? ?? 74 ?? E8 ?? ?? ?? ?? 33 C0 48 8B 5C 24 30 48 83 C4 20", 0x3, 0x7, -0x2)}},
+    {&OFFSET_HALO1_PF_PLAYERS_SETUP, 0xab0408, Code, {
+        At("48 89 5C 24 08 48 89 6C 24 18 56 57 41 56 48 83 EC 40 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 38 83 64 24 20 00", 0x0)}},
     {&OFFSET_HALO1_PF_SCRIPT_TELEPORT, 0xc57b9c, Code, {
         At("83 F9 FF 0F 84 ?? ?? ?? ?? 48 8B C4 48 89 58 18 55 56 57 41 54", 0x0),
         Rel("48 83 EC 20 41 B0 01 8B D9 E8 ?? ?? ?? ?? 8B CB 48 83 C4 20", 0xa, 0xe, 0x0)}},
@@ -91,8 +93,6 @@ const OffsetPatterns kHalo1Patterns[] = {
     {&OFFSET_HALO1_PF_SCRIPT_LOAD_VEHICLE, 0xb067ac, Code, {
         At("48 89 5C 24 20 55 56 57 41 54 41 55 41 56 41 57 48 81 EC 80 00 00 00 48 8B 05", 0x0),
         Rel("41 8B 09 E8 ?? ?? ?? ?? 66 89 44 24 30 8B CB 8B 54 24 30 E8", 0x4, 0x8, 0x0)}},
-    {&OFFSET_HALO1_PF_PLAYERS_SETUP, 0xab0408, Code, {
-        At("48 89 5C 24 08 48 89 6C 24 18 56 57 41 56 48 83 EC 40 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 38 83 64 24 20 00", 0x0)}},
     {&OFFSET_HALO1_PF_UNIT_ANIMATE, 0xb012a8, Code, {
         At("66 89 54 24 10 89 4C 24 08 53 55 56 57 41 54 41 55", 0x0),
         Rel("E8 ?? ?? ?? ?? 45 8B 7E 44 44 0F B7 C6 41 8B D7 41 8B CC E8", 0x1, 0x5, 0x0)}},
@@ -105,6 +105,9 @@ const OffsetPatterns kHalo1Patterns[] = {
     {&OFFSET_HALO1_PF_ADD_EQUIPMENT, 0xad0174, Code, {
         At("48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 54 41 56 41 57 48 83 EC 20 41 83 CC FF 45 8A F8", 0x0),
         Rel("E8 ?? ?? ?? ?? 33 C0 8B CF 89 83 D0 00 00 00 66 44 89 7B 54", 0x1, 0x5, 0x0)}},
+    {&OFFSET_HALO1_PF_WEAPON_STATE, 0xb7693c, Code, {
+        At("48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 48 8B 3D ?? ?? ?? ?? 33 ED 44 0F B7 C1", 0x0),
+        Rel("E8 ?? ?? ?? ?? 41 B3 01 48 8B 5C 24 50 41 8A C3 48 8B 6C 24 58", 0x1, 0x5, 0x0)}},
     {&OFFSET_HALO1_PF_CINEMATIC_STOP, 0xac706c, Code, {
         At("48 83 EC 28 48 8B 05 ?? ?? ?? ?? B1 01 C6 40 08 00 E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 80 60 7E FD", 0x0)}},
     {&OFFSET_HALO1_PF_UNIT_PLACE_AT, 0xbb019c, Code, {
