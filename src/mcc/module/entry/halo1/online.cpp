@@ -56,6 +56,9 @@ namespace Halo1::Entry::Online {
                  OFFSET_HALO1_PV_SABER_SPLIT,
                  OFFSET_HALO1_PV_SABER_SPLIT_STATE,
                  OFFSET_HALO1_PF_SABER_SET_SPLIT,
+                 OFFSET_HALO1_PF_SCRIPT_ARG_INT,
+                 OFFSET_HALO1_PV_SCRIPT_NAME_TIME,
+                 OFFSET_HALO1_PV_COOP_WARNED,
                  OFFSET_HALO1_PF_LINK_STEP,
                  OFFSET_HALO1_PV_LINK_NUMBER,
                  OFFSET_HALO1_PF_TRANSPORT_UPDATE,
@@ -1379,6 +1382,37 @@ namespace Halo1::Entry::Online {
         return ((link_step_t)entry_link_step.m_pOriginal)(link, packet);
     }
 
+    namespace {
+        // The engine counts down "Connection lost" while the other machine is silent (0x3F2740) and takes it off when that
+        // one answers. It forgets it once the connection is gone, because its own mission ends then. Ours goes on.
+        void ClearLostBanner(uintptr_t base) {
+            auto* warned = reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_WARNED);
+            if (*warned == 0)
+                return;
+            uintptr_t session = pre_read<uintptr_t>(base + OFFSET_HALO1_PV_COOP_SESSION, 0);
+            uintptr_t transport = session ? pre_read<uintptr_t>(session + 48, 0) : 0;
+            if (!transport)
+                return;
+            // The machine it watches: client 1 on the host, the host on a client.
+            int index = pre_read<int>(transport + (ClientId(base) == 0 ? 92 : 88), -1);
+            uintptr_t peers = pre_read<uintptr_t>(transport + 72, 0);
+            if (index >= 0 && peers && (pre_read<uint32_t>(peers + 280ull * static_cast<size_t>(index), 0) & 2u) != 0)
+                return;
+            void* name = *reinterpret_cast<void**>(base + OFFSET_HALO1_PV_SCRIPT_NAME_TIME);
+            if (!name)
+                return;
+
+            struct { void* name; void* value[2]; } arg{name, {}};
+            struct { int count; int pad; void* items; } args{1, 0, &arg};
+            const int none = 0;
+            reinterpret_cast<void(__fastcall*)(void*, const int*)>(base + OFFSET_HALO1_PF_SCRIPT_ARG_INT)(arg.value, &none);
+            int ev = reinterpret_cast<EventIdFn>(base + OFFSET_HALO1_PF_SCRIPT_EVENT_ID)(0, "uiConnectionTimeot"); // spelled so
+            reinterpret_cast<FireEventFn>(base + OFFSET_HALO1_PF_SCRIPT_EVENT_FIRE)(0, ev, &args);
+            *warned = 0;
+            LOG_INFO("[CT] took the connection warning off the screen");
+        }
+    }
+
     Halo1Entry(entry_transport_pump, OFFSET_HALO1_PF_TRANSPORT_PUMP, void, transport_pump, uintptr_t self) {
         uintptr_t base = ModuleBase();
         auto original = (transport_pump_t)entry_transport_pump.m_pOriginal;
@@ -1397,6 +1431,7 @@ namespace Halo1::Entry::Online {
         s_pump_last_ms.store(GetTickCount64(), std::memory_order_release);
         if (!s_logged_pump_tid.exchange(true, std::memory_order_acq_rel))
             LOG_INFO("[CR] pump thread={}", tid);
+        ClearLostBanner(base);
         std::lock_guard<std::mutex> service_lock(s_service_mutex);
         ServiceLocked(base);
     }

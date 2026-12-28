@@ -152,6 +152,9 @@ DefOffset(OFFSET_HALO1_PV_TRANSPORT_TARGET, 0x1B7AC4C) // int: client number bei
 DefOffset(OFFSET_HALO1_PF_MATCHMAKE, 0x65F70) // void (a1, a2) - engine matchmaking worker
 DefOffset(OFFSET_HALO1_PF_SCRIPT_EVENT_ID, 0x5DAE0) // int (context, name) - looks up a script event id
 DefOffset(OFFSET_HALO1_PF_SCRIPT_EVENT_FIRE, 0x189120) // int64_t (context, id, args*) - fires a script event
+DefOffset(OFFSET_HALO1_PF_SCRIPT_ARG_INT, 0x6F200) // void (value*, const int*) - puts an int into an event argument (two pointers, zero before)
+DefOffset(OFFSET_HALO1_PV_SCRIPT_NAME_TIME, 0x2ED99E8) // the script name "time", set before the first uiConnectionTimeot
+DefOffset(OFFSET_HALO1_PV_COOP_WARNED, 0x2E3C51C) // byte: "Connection lost. You will be disconnected in N seconds" is on screen; 0x3F2740 takes it off only when the other machine answers again
 DefOffset(OFFSET_HALO1_PF_COOP_MESSAGE, 0x554B0) // void (self, a2, int message id, a4, a5) - receives the partner's messages
 DefOffset(OFFSET_HALO1_PF_COOP_LOST_MACHINE, 0x55C40) // char () - the session's callback for every lost connection: ends the mission
 DefOffset(OFFSET_HALO1_PF_COOP_PARTNER_THERE, 0x55E70) // bool () - host: the partner is connected; without it no tick is recorded

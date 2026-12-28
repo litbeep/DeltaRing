@@ -382,6 +382,15 @@ const OffsetPatterns kHalo1Patterns[] = {
     {&OFFSET_HALO1_PF_SCRIPT_EVENT_FIRE, 0x189120, Code, {
         At("4C 89 44 24 18 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 E1", 0x0),
         Rel("45 33 C0 8B D0 E8 ?? ?? ?? ?? 48 8B 5C 24 38 48 83 C4 20 5F", 0x6, 0xa, 0x0)}},
+    {&OFFSET_HALO1_PF_SCRIPT_ARG_INT, 0x6f200, Code, {
+        Rel("E8 ?? ?? ?? ?? FF 85 A0 01 00 00 4C 8D 85 A0 01 00 00 8B 15", 0x1, 0x5, 0x0),
+        Rel("E8 ?? ?? ?? ?? 8B 45 90 89 44 24 78 48 8B 45 88 48 89 45 80", 0x1, 0x5, 0x0)}},
+    {&OFFSET_HALO1_PV_SCRIPT_NAME_TIME, 0x2ed99e8, Data, {
+        Rel("48 8B 05 ?? ?? ?? ?? 48 89 45 E7 48 8D 55 8F 48 8D 4D EF E8", 0x3, 0x7, 0x0),
+        Rel("89 05 ?? ?? ?? ?? 88 05 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8D 05 ?? ?? ?? ?? 48 83 C4 28", 0x14, 0x18, -0xc)}},
+    {&OFFSET_HALO1_PV_COOP_WARNED, 0x2e3c51c, Data, {
+        Rel("88 1D ?? ?? ?? ?? 89 5D D7 48 89 5D DF 48 89 7C 24 20 4C 8D 0D", 0x2, 0x6, 0x0),
+        Rel("E8 ?? ?? ?? ?? 48 8D 05 ?? ?? ?? ?? 48 81 C4 98 06 00 00 5F 5E 5B 5D C3", 0x8, 0xc, -0xc)}},
     {&OFFSET_HALO1_PF_COOP_MESSAGE, 0x554b0, Code, {
         At("4C 8B DC 55 48 81 EC A0 00 00 00 4C 8B 0D ?? ?? ?? ?? 48 8B E9", 0x0)}},
     {&OFFSET_HALO1_PF_COOP_LOST_MACHINE, 0x55c40, Code, {
