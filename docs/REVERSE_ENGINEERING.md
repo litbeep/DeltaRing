@@ -43,7 +43,7 @@ The old handoff referenced `src/mcc/settings/Settings.*`; those files no longer 
 
 - Controller-to-player binding and button-to-action binding exist in `src/mcc/splitscreen/Splitscreen.cpp` and `src/mcc/CGamepadMapping.cpp`.
 - XInput supports controller indices 0–3. `src/input/Input.cpp` loads an available XInput DLL, handles the Start+Back menu toggle, moves the UI cursor with the right stick, and maps right shoulder to click while the menu is open.
-- New profiles use the Xbox-style defaults documented in `README.md`. This replaced a default-value failure where actions appeared as Left Trigger.
+- New profiles use the Xbox-style defaults listed in `src/input/MenuConfig.h`. This replaced a default-value failure where actions appeared as Left Trigger.
 
 ### Player-count boundary
 
