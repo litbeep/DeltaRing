@@ -14,6 +14,14 @@
 #include <optional>
 #include <cmath>
 
+// The chosen subpage entry's label. The value comes from the shared settings,
+// which the advanced menu edits too, so it may point past the entries.
+static const char* subOptionLabel(const Option& opt, int index) {
+    if (index < 0 || index >= (int)opt.subOptions.size())
+        return "None";
+    return opt.subOptions[index].label.c_str();
+}
+
 void renderMenu(
     int WINDOW_WIDTH,
     int WINDOW_HEIGHT,
@@ -28,8 +36,8 @@ void renderMenu(
     int menuPosX = 0;
     int menuPosY = 0;
     // int unitSize = WINDOW_WIDTH * WINDOW_HEIGHT / 22217;
-    int unitSize = 75 + ((WINDOW_HEIGHT / 1080) * 35);
-    int buttonSize = unitSize - 5;
+    // int unitSize = 75 + ((WINDOW_HEIGHT / 1080) * 35);
+    int unitSize = 75 + ((WINDOW_HEIGHT / 720) * 45);
     float buttonOffset = 0.0f;
     float fontSize = 25.0f + ((WINDOW_HEIGHT / 1080.0f) * 3.5f);
 
@@ -83,24 +91,44 @@ void renderMenu(
     // -------------------------
     // BUTTON OFFSET (SUB MENU)
     // -------------------------
-    if (state.phase == Phase::ShiftUp) {
-        buttonOffset = -(buttonSize * state.subOptionWindow[0]) + (buttonSize * alpha);
+    if (state.phase == Phase::InShiftUp) {
+        buttonOffset = -((menuHeight / 7) * state.subOptionWindow[0]) + ((menuHeight / 7) * alpha);
     }
-    else if (state.phase == Phase::ShiftDown) {
-        buttonOffset = -(buttonSize * state.subOptionWindow[0]) - (buttonSize * alpha);
+    else if (state.phase == Phase::InShiftDown) {
+        buttonOffset = -((menuHeight / 7) * state.subOptionWindow[0]) - ((menuHeight / 7) * alpha);
     }
     else if (
         state.phase == Phase::InIdle ||
         state.phase == Phase::InFadeIn
     ) {
-        buttonOffset = -(buttonSize * state.subOptionWindow[0]);
+        buttonOffset = -((menuHeight / 7) * state.subOptionWindow[0]);
+    }
+
+    // -------------------------
+    // OPTION OFFSET (MAIN MENU)
+    // -------------------------
+    float mainButtonOffset = 0.0f;
+    if (state.phase == Phase::ShiftUp) {
+        mainButtonOffset = -((menuHeight / 7) * state.optionWindow[0]) + ((menuHeight / 7) * alpha);
+    }
+    else if (state.phase == Phase::ShiftDown) {
+        mainButtonOffset = -((menuHeight / 7) * state.optionWindow[0]) - ((menuHeight / 7) * alpha);
+    }
+    else if (
+        state.phase == Phase::Idle ||
+        state.phase == Phase::FadeIn ||
+        state.phase == Phase::ShiftRight ||
+        state.phase == Phase::ShiftLeft ||
+        state.phase == Phase::ShiftIn
+    ) {
+        mainButtonOffset = -((menuHeight / 7) * state.optionWindow[0]);
     }
 
     // -------------------------
     // PAGE TRANSITION OFFSETS
     // -------------------------
     auto pageOffset = [&](bool rightSide) -> int {
-        int updateSize = unitSize;
+        int updateSize = (menuWidth / 9);
 
         // if(state.phase == Phase::ShiftRight) {
         //     offset = -updateSize * (alpha) + 50;
@@ -108,27 +136,27 @@ void renderMenu(
         // }
         // testing unit size in place of +/- 50
         if (state.phase == Phase::ShiftRight)
-            return rightSide ? (-updateSize * alpha - unitSize) : (-updateSize * alpha + unitSize);
+            return rightSide ? (-updateSize * alpha - (menuWidth / 9)) : (-updateSize * alpha + (menuWidth / 9));
 
         if (state.phase == Phase::ShiftLeft)
-            return rightSide ? (updateSize * alpha - unitSize) : (updateSize * alpha + unitSize);
+            return rightSide ? (updateSize * alpha - (menuWidth / 9)) : (updateSize * alpha + (menuWidth / 9));
 
         if (state.phase == Phase::ShiftIn)
             return rightSide ? (-updateSize * alpha * (alpha * 4)) : (updateSize * alpha * (alpha * 4));
 
         if (state.phase == Phase::ShiftOut)
-            return rightSide ? (updateSize * alpha - unitSize) : (-updateSize * alpha + unitSize);
+            return rightSide ? (updateSize * alpha - (menuWidth / 9)) : (-updateSize * alpha + (menuWidth / 9));
                 
-        if(state.phase == Phase::ShiftUp) {
-            return rightSide ? 0 : (((buttonSize*state.subOptionWindow[0]) * -1)) + (buttonSize * alpha);
+        if(state.phase == Phase::InShiftUp) {
+            return rightSide ? 0 : ((((menuHeight / 7)*state.subOptionWindow[0]) * -1)) + ((menuHeight / 7) * alpha);
         }
 
-        if(state.phase == Phase::ShiftDown) {
-            return rightSide ? 0 : (((buttonSize*state.subOptionWindow[0]) * -1)) - (buttonSize * alpha);
+        if(state.phase == Phase::InShiftDown) {
+            return rightSide ? 0 : ((((menuHeight / 7)*state.subOptionWindow[0]) * -1)) - ((menuHeight / 7) * alpha);
         }
 
         if(state.phase == Phase::InIdle || state.phase == Phase::InFadeIn) 
-            return rightSide ? 0 : (buttonSize*state.subOptionWindow[0]) * -1;
+            return rightSide ? 0 : ((menuHeight / 7)*state.subOptionWindow[0]) * -1;
 
         return 0;
     };
@@ -137,15 +165,15 @@ void renderMenu(
     // LEFT PAGES
     // -------------------------
     if (
-        state.phase != Phase::Opening && 
+        state.phase != Phase::Opening &&
         state.phase != Phase::Closing &&
-        state.phase != Phase::InIdle && 
-        state.phase != Phase::InFadeIn && 
-        state.phase != Phase::ShiftUp &&
-        state.phase != Phase::ShiftDown
+        state.phase != Phase::InIdle &&
+        state.phase != Phase::InFadeIn &&
+        state.phase != Phase::InShiftUp &&
+        state.phase != Phase::InShiftDown
     ) {
         int offset = pageOffset(false);
-        int prefixSize = -unitSize;
+        int prefixSize = -(menuWidth / 9);
 
         int extra = (state.phase == Phase::ShiftRight || state.phase == Phase::ShiftLeft) ? 1 : 0;
 
@@ -161,7 +189,7 @@ void renderMenu(
                 font,
                 fontSize
             );
-            prefixSize -= unitSize;
+            prefixSize -= (menuWidth / 9);
         }
     }
 
@@ -170,8 +198,8 @@ void renderMenu(
     // -------------------------
     if(state.phase != Phase::Closing && state.phase != Phase::Opening) {   
         drawText(
-            menuPosX - (menuWidth / 2) + (unitSize * 0.5f),
-            menuPosY - (unitSize * 3.5f),
+            menuPosX - (menuWidth * 0.35f),
+            menuPosY - ((menuHeight/5) * 3),
             menuWidth,
             menuHeight,
             font,
@@ -183,7 +211,7 @@ void renderMenu(
         drawIcon(
             draw,
             menuPosX + (menuWidth * 0.85f),
-            menuPosY - unitSize,
+            menuPosY - ((menuHeight/15) * 3.5f),
             (unitSize*0.75f), 
             (unitSize*0.75f),
             mccIcon_png, 
@@ -198,10 +226,10 @@ void renderMenu(
     // -------------------------
     const auto& page = state.menu.pages[state.pageIndex];
     if(
-        state.phase != Phase::InIdle && 
+        state.phase != Phase::InIdle &&
         state.phase != Phase::InFadeIn &&
-        state.phase != Phase::ShiftUp &&
-        state.phase != Phase::ShiftDown &&
+        state.phase != Phase::InShiftUp &&
+        state.phase != Phase::InShiftDown &&
         state.phase != Phase::ShiftOut
     ) {
         drawPage(
@@ -234,14 +262,14 @@ void renderMenu(
     // -------------------------
     if (state.phase != Phase::Opening &&
         state.phase != Phase::Closing &&
-        state.phase != Phase::InIdle && 
+        state.phase != Phase::InIdle &&
         state.phase != Phase::InFadeIn &&
-        state.phase != Phase::ShiftUp &&
-        state.phase != Phase::ShiftDown &&
+        state.phase != Phase::InShiftUp &&
+        state.phase != Phase::InShiftDown &&
         state.pageIndex <= pageCount - 1) {
 
         int offset = pageOffset(true);
-        int suffixSize = menuWidth + unitSize;
+        int suffixSize = menuWidth + (menuWidth / 9);
 
         int extra = (state.phase == Phase::ShiftRight || state.phase == Phase::ShiftLeft) ? 1 : 0;
 
@@ -257,7 +285,7 @@ void renderMenu(
                 font,
                 fontSize
             );
-            suffixSize += unitSize;
+            suffixSize += (menuWidth / 9);
         }
     }
 
@@ -282,38 +310,63 @@ void renderMenu(
         state.phase == Phase::FadeIn ||
         state.phase == Phase::ShiftRight ||
         state.phase == Phase::ShiftLeft ||
-        state.phase == Phase::ShiftIn
+        state.phase == Phase::ShiftIn ||
+        state.phase == Phase::ShiftUp ||
+        state.phase == Phase::ShiftDown
     ) {
+        ImDrawList* mainDraw = ImGui::GetForegroundDrawList();
+
+        mainDraw->PushClipRect(
+            ImVec2((float)menuPosX, (float)menuPosY),
+            ImVec2((float)(menuPosX + menuWidth),
+                (float)(menuPosY + menuHeight)),
+            true
+        );
+
         float buttonCount = 0.0f;
+        int groupIndex = 0;
 
         for (int i = 0; i < page.options.size(); i++) {
             const auto& opt = page.options[i];
             OptionType type = opt.type;
 
-            int yBase = menuPosY + buttonCount * buttonSize;
+            int yBase = menuPosY + buttonCount * (menuHeight / 7) + mainButtonOffset;
 
             if (type == OptionType::Increment ||
                 type == OptionType::Decrement ||
                 type == OptionType::PointerDisplay) {
 
+                int displayValue = (state.pageIndex == 0)
+                    ? state.menuState.playerCount
+                    : state.menuState.sensitivity[state.pageIndex - 1];
+
                 drawButton(
-                    menuPosX + i * (menuWidth / 3),
-                    menuPosY,
+                    menuPosX + groupIndex * (menuWidth / 3),
+                    yBase,
                     menuWidth,
                     menuHeight,
                     font,
                     fontSize,
                     state.optionIndex == i,
                     globalAlpha,
-                    std::to_string(state.menuState.playerCount).c_str(),
+                    std::to_string(displayValue).c_str(),
                     type,
                     0
                 );
-                buttonCount += 0.33f;
+                groupIndex = (groupIndex + 1) % 3;
+                if (type == OptionType::Increment) {
+                    buttonCount++;
+                }
                 continue;
             }
 
             if (type == OptionType::Boolean) {
+                bool boolValue = (state.pageIndex != 0)
+                    ? state.menuState.invert[state.pageIndex - 1]
+                    : (opt.subOptionType == Menu::k_usePlayer0ProfileOption)
+                        ? state.menuState.usePlayer0Profile
+                        : state.menuState.useKM;
+
                 drawButton(
                     menuPosX,
                     yBase,
@@ -325,7 +378,7 @@ void renderMenu(
                     globalAlpha,
                     opt.label.c_str(),
                     type,
-                    state.menuState.useKM ? 1 : 0
+                    boolValue ? 1 : 0
                 );
                 buttonCount++;
                 continue;
@@ -350,12 +403,71 @@ void renderMenu(
             }
 
             if (type == OptionType::Subpage) {
-                // checks if this option is a color type
-                if (opt.subOptionType > 0) {
-                    // get the index of the player color from the player index
-                    int colorIndex = state.menuState.playerColors[state.pageIndex - 1].colors[state.menu.pages[state.pageIndex].options[i].subOptionType - 1];
-                    ImU32 color = defaultColors[colorIndex];
-                    ImU32 finalColor = IM_COL32(GetRValue(color), GetGValue(color), GetBValue(color), globalAlpha);
+                // if (opt.subOptionType > 0) {
+                //     // get the index of the player color from the player index
+                //     int colorIndex = state.menuState.playerColors[state.pageIndex - 1].colors[state.menu.pages[state.pageIndex].options[i].subOptionType - 1];
+                //     ImU32 color = defaultColors[colorIndex];
+                //     ImU32 finalColor = IM_COL32(GetRValue(color), GetGValue(color), GetBValue(color), globalAlpha);
+                //     drawButton(
+                //         menuPosX,
+                //         yBase,
+                //         menuWidth,
+                //         menuHeight,
+                //         font,
+                //         fontSize,
+                //         state.optionIndex == i,
+                //         globalAlpha,
+                //         opt.label.c_str(),
+                //         type,
+                //         0,
+                //         finalColor
+                //     );
+                //     buttonCount++;
+                //     continue;
+                // } else {
+                //     // if not a color type, its a controller type
+                //     drawButton(
+                //         menuPosX,
+                //         yBase,
+                //         menuWidth,
+                //         menuHeight,
+                //         font,
+                //         fontSize,
+                //         state.optionIndex == i,
+                //         globalAlpha,
+                //         opt.subOptions[state.menuState.controllerIndex[state.pageIndex - 1]].label.c_str(),
+                //         type,
+                //         0
+                //     );
+                //     buttonCount++;
+                //     continue;
+                // }
+
+                switch(opt.subOptionType) {
+                    int colorIndex;
+                    ImU32 color;
+                    ImU32 finalColor;
+                    case 0:
+                    drawButton(
+                        menuPosX,
+                        yBase,
+                        menuWidth,
+                        menuHeight,
+                        font,
+                        fontSize,
+                        state.optionIndex == i,
+                        globalAlpha,
+                        subOptionLabel(opt, state.menuState.controllerIndex[state.pageIndex - 1]),
+                        type,
+                        0
+                    );
+                    break;
+                    case 1:
+                    case 2:
+                    case 3:
+                    colorIndex = state.menuState.playerColors[state.pageIndex - 1].colors[state.menu.pages[state.pageIndex].options[i].subOptionType - 1];
+                    color = defaultColors[colorIndex];
+                    finalColor = IM_COL32(GetRValue(color), GetGValue(color), GetBValue(color), globalAlpha);
                     drawButton(
                         menuPosX,
                         yBase,
@@ -370,26 +482,30 @@ void renderMenu(
                         0,
                         finalColor
                     );
-                    buttonCount++;
-                    continue;
-                } else {
-                    // if not a color type, its a controller type
-                    drawButton(
-                        menuPosX,
-                        yBase,
-                        menuWidth,
-                        menuHeight,
-                        font,
-                        fontSize,
-                        state.optionIndex == i,
-                        globalAlpha,
-                        opt.subOptions[state.menuState.controllerIndex[state.pageIndex - 1]].label.c_str(),
-                        type,
-                        0
-                    );
-                    buttonCount++;
-                    continue;
+                    break;
+                    case 4:
+                    {
+                        std::string stringLabel = std::string("Controller Profile: ") + subOptionLabel(opt, state.menuState.controllerProfile[state.pageIndex - 1]);
+                        drawButton(
+                            menuPosX,
+                            yBase,
+                            menuWidth,
+                            menuHeight,
+                            font,
+                            fontSize,
+                            state.optionIndex == i,
+                            globalAlpha,
+                            stringLabel.c_str(),
+                            type,
+                            0
+                        );
+                    }
+                    break;
+                    default:
+                    break;
                 }
+                buttonCount++;
+                continue;
             }
 
             drawButton(
@@ -408,6 +524,8 @@ void renderMenu(
 
             buttonCount++;
         }
+
+        mainDraw->PopClipRect();
     }
 
     // -------------------------
@@ -417,8 +535,8 @@ void renderMenu(
         state.phase == Phase::InIdle ||
         state.phase == Phase::InFadeIn ||
         state.phase == Phase::ShiftOut ||
-        state.phase == Phase::ShiftUp ||
-        state.phase == Phase::ShiftDown
+        state.phase == Phase::InShiftUp ||
+        state.phase == Phase::InShiftDown
     ) {
         ImDrawList* draw = ImGui::GetForegroundDrawList();
 
@@ -439,7 +557,7 @@ void renderMenu(
             OptionType type = state.menu.pages[state.pageIndex].options[state.optionIndex].subOptions[i].type;
             drawButton(
                 menuPosX,
-                menuPosY + buttonCount * buttonSize + buttonOffset,
+                menuPosY + buttonCount * (menuHeight / 7) + buttonOffset,
                 menuWidth,
                 menuHeight,
                 font,

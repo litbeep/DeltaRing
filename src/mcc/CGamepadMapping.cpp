@@ -96,23 +96,35 @@ void CGamepadMapping::ResetToDefaults() {
     actions[2]  = X;             // Action/Interact
     actions[3]  = RightShoulder; // Reload Right Weapon
     actions[4]  = Y;             // Change Weapon
+    actions[13] = actions[3];    // Swap/Reload Left Weapon (defaults to Reload Right Weapon)
     actions[5]  = B;             // Melee
     actions[6]  = DpadUp;        // Toggle Flashlight
     actions[7]  = LeftTrigger;   // Throw Grenade
+    actions[49] = actions[7];    // Use Left Weapon
+    actions[28] = actions[7];    // Thrust
+    actions[24] = actions[7];    // Vehicle Function 1
     actions[8]  = RightTrigger;  // Use Right Weapon (Shoot)
     actions[9]  = LeftThumb;     // Crouch
+    actions[21] = actions[9];    // Vehicle Function 2
     actions[10] = RightThumb;    // Player Zoom
     actions[20] = Back;          // Multiplayer Scoreboard
+    actions[22] = actions[0];    // Vehicle Function 3 (mirrors Jump)
+
+    // Player Move Forward/Backward/Left/Right (H1A) stay unbound — movement is
+    // handled by the analog stick, not the D-Pad.
+    actions[16] = None;
+    actions[17] = None;
+    actions[18] = None;
+    actions[19] = None;
 }
 
 #include <imgui.h>
 #include <cstdio>
-#include <string>
-#include <vector>
 #include "input/Input.h"
+#include "mcc/settings/MenuSettings.h"
 
 // Detect which button is currently pressed on a controller
-static int DetectPressedButton(int controllerIndex) {
+int CGamepadMapping::DetectPressedButton(int controllerIndex) {
     XINPUT_STATE state;
     if (!AlphaRing::Input::GetXInputGetState(controllerIndex, &state))
         return -1;
@@ -140,7 +152,8 @@ static int DetectPressedButton(int controllerIndex) {
     return -1;
 }
 
-void CGamepadMapping::ImGuiContext() {
+
+void CGamepadMapping::ImGuiContext(bool profileActionsHidden) {
     char buffer[64];
     bool result = false;
     static int binding_action = -1;  // Which action is being bound (-1 = none)
@@ -152,81 +165,33 @@ void CGamepadMapping::ImGuiContext() {
     ImGui::PopItemWidth();
     ImGui::Separator();
 
-    // Custom Profile Management
-    static std::vector<std::string> profile_names;
-    static int selected_profile = -1;
-    static char new_profile_name[64] = "";
-    static bool show_save_input = false;
-    static bool needs_refresh = true;
-
-    // Refresh profile list when needed
-    if (needs_refresh) {
-        needs_refresh = false;
-        // Reset selection if out of bounds
-        if (selected_profile >= (int)profile_names.size()) {
-            selected_profile = profile_names.empty() ? -1 : 0;
-        }
-    }
-
-    ImGui::Text("Custom Profiles:");
-
-    // Profile dropdown
-    ImGui::PushItemWidth(200);
-    const char* preview = (selected_profile >= 0 && selected_profile < (int)profile_names.size())
-        ? profile_names[selected_profile].c_str()
-        : "-- Select Profile --";
-
-    if (ImGui::BeginCombo("##CustomProfile", preview)) {
-        for (int i = 0; i < (int)profile_names.size(); ++i) {
-            bool is_selected = (selected_profile == i);
-            if (ImGui::Selectable(profile_names[i].c_str(), is_selected)) {
-                selected_profile = i;
-            }
-            if (is_selected) {
-                ImGui::SetItemDefaultFocus();
-            }
-        }
-        ImGui::EndCombo();
-    }
-    ImGui::PopItemWidth();
-
-    ImGui::SameLine();
-    if (ImGui::Button("Load") && selected_profile >= 0 && selected_profile < (int)profile_names.size()) {
-    }
-
-    ImGui::SameLine();
-    if (ImGui::Button("Delete") && selected_profile >= 0 && selected_profile < (int)profile_names.size()) {
-        needs_refresh = true;
-        selected_profile = -1;
-    }
-
-    // Save new profile section
-    if (!show_save_input) {
-        if (ImGui::Button("Save as New Profile...")) {
-            show_save_input = true;
-            new_profile_name[0] = '\0';
-        }
-
-        ImGui::SameLine();
+    if (!profileActionsHidden) {
         if (ImGui::Button("Reset to Defaults")) {
             ResetToDefaults();
             result = true;
         }
-    }
 
-    ImGui::Separator();
+        ImGui::Separator();
+    }
 
     // Check for button press if binding is active
     if (binding_action >= 0) {
         int pressed = DetectPressedButton(binding_controller);
         if (pressed >= 0) {
             actions[binding_action] = static_cast<CGamepadMapping::eButton>(pressed);
+            if (binding_action == 7) actions[49] = actions[7]; // use left weapon
+            if (binding_action == 7) actions[28] = actions[7]; // thrust
+            if (binding_action == 7) actions[24] = actions[7]; // vehicle function 1
+            if (binding_action == 9) actions[21] = actions[9]; // vehicle function 2
+            if (binding_action == 0) actions[22] = actions[0]; // vehicle function 3
             binding_action = -1;
             result = true;
         }
     }
 
     for (int i = 0; i < action_names.size(); ++i) {
+        if (profileActionsHidden && AlphaRing::MenuSettings::IsProfileAction(i))
+            continue;
         auto name = action_names.at(i);
         if (name == nullptr) {
             snprintf(buffer, sizeof(buffer), "Action %d", i);
@@ -253,6 +218,11 @@ void CGamepadMapping::ImGuiContext() {
             if (ImGui::Combo(name, &value, button_names.data(), button_names.size())) {
                 // Convert index 16 back to None (-1) for storage
                 actions[i] = (value == 16) ? CGamepadMapping::None : static_cast<CGamepadMapping::eButton>(value);
+                if (i == 7) actions[49] = actions[7]; // Use Left Weapon mirrors Throw Grenade
+                if (i == 7) actions[28] = actions[7]; // Thrust mirrors Throw Grenade
+                if (i == 7) actions[24] = actions[7]; // Vehicle Function 1 mirrors Throw Grenade
+                if (i == 9) actions[21] = actions[9]; // Vehicle Function 2 mirrors Crouch
+                if (i == 0) actions[22] = actions[0]; // Vehicle Function 3 mirrors Jump
                 result = true;
             }
             ImGui::PopItemWidth();

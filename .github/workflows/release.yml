@@ -1,0 +1,109 @@
+name: release
+
+# A pushed tag v<VERSION> builds, tests and signs a release and leaves it as a draft. Publishing the draft as the latest release is
+# what sends it to the players: their copies ask for releases/latest at every start. How to: docs/RELEASE.md
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    env:
+      VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}\vcpkg-cache,readwrite
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: The tag is the version in VERSION
+        id: version
+        shell: pwsh
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME, but VERSION says $version" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Every offset use is gated
+        run: python tools/offsets/check_gates.py
+
+      - name: Configure
+        run: |
+          New-Item -ItemType Directory -Force -Path vcpkg-cache | Out-Null
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET=x64-windows-static-md
+
+      - name: Build
+        run: cmake --build build --config Release --target WTSAPI32 loader installer tests loader_test installer_test fake_mcc fake_mod_010 fake_mod_020 release_e2e_sign
+
+      - name: Test
+        shell: pwsh
+        run: |
+          foreach ($t in Get-ChildItem tests/*_test.cpp) {
+            & "build/Release/$($t.BaseName).exe"
+            if ($LASTEXITCODE -ne 0) { throw "$($t.BaseName) failed" }
+          }
+          foreach ($t in 'run', 'setup') {
+            python tests/release_e2e/$t.py
+            if ($LASTEXITCODE -ne 0) { throw "$t.py failed" }
+          }
+
+      - name: Collect
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory out | Out-Null
+          Copy-Item build/Release/WTSAPI32.dll out/DeltaRing.dll
+          Copy-Item build/loader/WTSAPI32.dll out/
+          Copy-Item build/installer/DeltaRingSetup.exe out/
+          # A build with the test address or key must never get out.
+          foreach ($f in Get-ChildItem out) {
+            if (Select-String -LiteralPath $f -Pattern 'DELTARING_TEST_' -SimpleMatch -Quiet -Encoding unicode) { throw "$f is a test build" }
+          }
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release
+          path: out/
+          if-no-files-found: error
+
+  # The only job that sees the key. The environment asks a person first and accepts v* tags only.
+  publish:
+    needs: build
+    runs-on: windows-2022
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release
+          path: out
+
+      - name: Sign
+        shell: pwsh
+        env:
+          DELTARING_SIGNING_KEY: ${{ secrets.DELTARING_SIGNING_KEY }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: ./tools/release/sign.ps1 -Dir out -Version $env:VERSION
+
+      - name: Draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Get-ChildItem out -File | ForEach-Object { "$((Get-FileHash $_).Hash.ToLower())  $($_.Name)" } | Set-Content SHA256SUMS.txt
+          $setup = (Get-FileHash out/DeltaRingSetup.exe).Hash.ToLower()
+          "Download **DeltaRingSetup.exe** and run it. Installed copies update by themselves.`n`nSHA-256 of DeltaRingSetup.exe: ``$setup```n`nDeltaRing is a free fan project. It isn't affiliated with or endorsed by Microsoft. Halo, and the art and sounds from Halo in DeltaRing Setup, belong to Microsoft." | Set-Content notes.md
+          gh release create $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY --draft --verify-tag --title "DeltaRing $env:GITHUB_REF_NAME" --notes-file notes.md `
+            out/DeltaRingSetup.exe out/WTSAPI32.dll out/DeltaRing.dll out/deltaring.txt SHA256SUMS.txt
+          if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }

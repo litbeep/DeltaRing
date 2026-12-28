@@ -19,6 +19,10 @@
 
 #include "mcc/mcc.h"
 #include "mcc/CGameGlobal.h"
+#include "mcc/online/Online.h"
+#include "mcc/settings/MenuSettings.h"
+#include "mcc/spawn/Spawn.h"
+#include "mcc/splitscreen/Splitscreen.h"
 
 static ICContext* pages[7] {
         nullptr,
@@ -31,6 +35,38 @@ static ICContext* pages[7] {
 };
 
 namespace AlphaRing::Render::ImGui {
+    static ImFont* s_menu_font;
+
+    ImFont* MenuFont() { return s_menu_font; }
+
+    // The advanced menu was asked for while the Xbox menu was still closing.
+    static bool s_advancedPending = false;
+    static bool s_advancedPendingMouse = false;
+
+    void ToggleXboxMenu() {
+        if (!g_pXboxContext) return;
+        if (g_pXboxContext->isOpen()) {
+            g_pXboxContext->close();
+            return;
+        }
+        s_advancedPending = false;
+        AlphaRing::Global::Global()->show_imgui = false;
+        g_pXboxContext->open();
+    }
+
+    void ToggleAdvancedMenu(bool showMouse) {
+        if (g_pXboxContext && g_pXboxContext->isOpen()) {
+            g_pXboxContext->close();
+            s_advancedPending = !s_advancedPending;
+            s_advancedPendingMouse = showMouse;
+            return;
+        }
+        auto global = AlphaRing::Global::Global();
+        global->show_imgui = !global->show_imgui;
+        if (showMouse)
+            global->show_imgui_mouse = global->show_imgui;
+    }
+
     bool Initialize() {
         ::ImGui::CreateContext();
         ImGui_ImplWin32_Init(Graphics()->hwnd);
@@ -76,6 +112,12 @@ namespace AlphaRing::Render::ImGui {
             xboxFont = io.Fonts->AddFontDefault(&cfg);
         }
 
+        // The players' spawn menus are read from the couch, and drawn up to this size in a view.
+        if (AlphaRing::Filesystem::Exist(segoe_path))
+            s_menu_font = io.Fonts->AddFontFromFileTTF(segoe_path, 34.0f * scale);
+        if (!s_menu_font)
+            s_menu_font = xboxFont;
+
         ::ImGui::GetStyle().ScaleAllSizes(scale);
 
         // SDL audio subsystem for Xbox menu sounds
@@ -88,10 +130,27 @@ namespace AlphaRing::Render::ImGui {
     }
 
     void Render() {
+        MCC::Splitscreen::HotJoinPoll();
+        MCC::Online::Tick();
         AlphaRing::Input::Update();
 
         bool xboxOpen = g_pXboxContext && g_pXboxContext->isOpen();
-        if (!AlphaRing::Global::Global()->show_imgui && !xboxOpen)
+        if (s_advancedPending && !xboxOpen) {
+            s_advancedPending = false;
+            AlphaRing::Global::Global()->show_imgui = true;
+            if (s_advancedPendingMouse)
+                AlphaRing::Global::Global()->show_imgui_mouse = true;
+        }
+
+        // The advanced menu just closed, by any of its toggles or its Close item.
+        static bool s_advancedWasShown = false;
+        bool advancedShown = AlphaRing::Global::Global()->show_imgui;
+        if (s_advancedWasShown && !advancedShown)
+            AlphaRing::MenuSettings::SaveAll();
+        s_advancedWasShown = advancedShown;
+        bool overlay = AlphaRing::Global::Global()->show_imgui;
+        // the players' spawn menus (mcc/spawn) and online notices are also drawn with neither shown
+        if (!overlay && !xboxOpen && !MCC::Spawn::AnyPlayerMenuOpen() && !MCC::Online::NoticeShown())
             return;
 
         ImGui_ImplDX11_NewFrame();
@@ -101,7 +160,7 @@ namespace AlphaRing::Render::ImGui {
         bool inGame = MCC::IsInGame();
         auto pGameGlobal = GameGlobal();
 
-        if (!AlphaRing::Global::Global()->show_imgui_mouse)
+        if (!AlphaRing::Global::Global()->show_imgui_mouse || (!overlay && !xboxOpen))
             ::ImGui::SetMouseCursor(ImGuiMouseCursor_None);
 
         if (xboxOpen)
@@ -127,6 +186,9 @@ namespace AlphaRing::Render::ImGui {
                 ::ImGui::EndMainMenuBar();
             }
         }
+
+        MCC::Spawn::RenderPlayerMenus();
+        MCC::Online::DrawNotice();
 
         ::ImGui::Render();
         Graphics()->SetRenderTargetView();
