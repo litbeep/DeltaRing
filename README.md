@@ -2,6 +2,8 @@
 
 A Splitscreen Mod for Halo the Master Chief Collection
 
+DeltaRing is a free fan project. It isn't affiliated with or endorsed by Microsoft. Halo, and the art and sounds from Halo in DeltaRing Setup, belong to Microsoft.
+
 [![Build status](https://ci.appveyor.com/api/projects/status/o3qbtc7jirw81xmb?svg=true)](https://ci.appveyor.com/project/WinterSquire/alpharing)
 [![](https://dcbadge.limes.pink/api/server/https://discord.gg/TUyAnCrpuz)](https://discord.gg/TUyAnCrpuz)
 

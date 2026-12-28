@@ -2,73 +2,63 @@
 
 #include <Windows.h>
 
-// Central visual tokens for DeltaRing Setup.
-// A later restyle (e.g. Halo 1 installer theme) should only need to edit
-// this header and Window.cpp's paint code.
+// How DeltaRing Setup looks: the 2003 installer of Halo for Windows, with its own pictures and sounds
+// (tools/release/import_setup_art.py). Places, fonts and colours are from its LAYOUTFILE, on a 640x480 grid.
 namespace DeltaRing::Setup::Theme {
-    // Window geometry (at 100% / 96 DPI)
-    inline constexpr int kWindowWidth = 560;
-    inline constexpr int kWindowHeight = 340;
-    inline constexpr int kMarginX = 24;
-    inline constexpr int kContentWidth = kWindowWidth - kMarginX * 2;
+    // Everything in units of 1/96 inch (pixels at 100 %)
+    inline constexpr int kWindowWidth = 640;
+    inline constexpr int kWindowHeight = 480;
 
-    // Control positions and sizes (at 96 DPI)
-    inline constexpr int kTitleY = 20;
-    inline constexpr int kTitleH = 38;
+    // Main page: buttons on the left
+    inline constexpr int kButtonX = 48;
+    inline constexpr int kButtonW = 208;
+    inline constexpr int kButtonH = 36;
+    inline constexpr int kPrimaryY = 196;
+    inline constexpr int kChangeFolderY = 240;
+    inline constexpr int kExclusionY = 284;
 
-    inline constexpr int kInstalledY = 66;
-    inline constexpr int kInstalledH = 22;
+    // Minimize and close, upper right
+    inline constexpr int kSmallButton = 24;
+    inline constexpr int kSmallButtonY = 16;
+    inline constexpr int kMinimizeX = 576;
+    inline constexpr int kCloseX = 600;
 
-    inline constexpr int kLatestY = 90;
-    inline constexpr int kLatestH = 22;
+    // Main page: text in the framed picture
+    inline constexpr RECT kTitleBox{316, 56, 612, 84};
+    inline constexpr RECT kInstalledBox{316, 88, 612, 108};
+    inline constexpr RECT kLatestBox{316, 108, 612, 128};
+    inline constexpr RECT kFolderLabelBox{316, 140, 612, 157};
+    inline constexpr RECT kFolderBox{316, 157, 612, 225};
+    inline constexpr RECT kStatusBox{316, 316, 612, 404};
 
-    inline constexpr int kFolderLabelY = 122;
-    inline constexpr int kFolderLabelH = 18;
-    inline constexpr int kFolderValueY = 142;
-    inline constexpr int kFolderValueH = 24;
-    inline constexpr int kChangeFolderW = 120;
-    inline constexpr int kChangeFolderH = 26;
-
-    inline constexpr int kStatusY = 182;
-    inline constexpr int kStatusH = 38;
-
-    inline constexpr int kProgressY = 226;
-    inline constexpr int kProgressH = 14;
-
-    inline constexpr int kPrimaryBtnY = 256;
-    inline constexpr int kPrimaryBtnH = 44;
-    inline constexpr int kPrimaryBtnW = 220;
-
-    inline constexpr int kExclusionBtnY = 266;
-    inline constexpr int kExclusionBtnH = 26;
-    inline constexpr int kExclusionBtnW = 210;
+    // Page while installing ("FILECOPY")
+    inline constexpr RECT kBillboardBox{16, 48, 624, 336};
+    inline constexpr RECT kBusyTitleBox{48, 372, 316, 408};
+    inline constexpr RECT kBusyStatusBox{336, 347, 540, 370};
+    inline constexpr RECT kPercentBox{544, 347, 592, 370};
+    inline constexpr RECT kProgressBox{336, 376, 592, 392};
 
     // Palette
-    inline constexpr COLORREF kBgColor = RGB(246, 247, 249);
-    inline constexpr COLORREF kHeaderBgColor = RGB(255, 255, 255);
-    inline constexpr COLORREF kBorderColor = RGB(214, 218, 224);
-    inline constexpr COLORREF kTitleTextColor = RGB(24, 30, 38);
-    inline constexpr COLORREF kTextColor = RGB(45, 52, 62);
-    inline constexpr COLORREF kMutedTextColor = RGB(96, 106, 120);
-    inline constexpr COLORREF kErrorTextColor = RGB(176, 42, 55);
-    inline constexpr COLORREF kAccentColor = RGB(28, 98, 179);
+    inline constexpr COLORREF kTextColor = RGB(250, 250, 250);
+    inline constexpr COLORREF kLabelColor = RGB(151, 179, 240); // Its highlight colour;
+    inline constexpr COLORREF kDisabledTextColor = RGB(128, 128, 128);
+    inline constexpr COLORREF kErrorTextColor = RGB(255, 150, 150);
+    inline constexpr COLORREF kShadowColor = RGB(0, 0, 0);
 
-    // Typography
-    inline constexpr wchar_t kFontName[] = L"Segoe UI";
-    inline constexpr int kTitleFontPt = 22;
-    inline constexpr int kBodyFontPt = 9;
-    inline constexpr int kButtonFontPt = 11;
-    inline constexpr int kSmallFontPt = 8;
+    // Typography; sizes in units, as above
+    inline constexpr wchar_t kFontName[] = L"Arial";
+    inline constexpr int kTitleFont = 22;
+    inline constexpr int kButtonFont = 16;
+    inline constexpr int kBodyFont = 16;
+    inline constexpr int kSmallFont = 14;
 
-    // Window title
     inline constexpr wchar_t kWindowTitle[] = L"DeltaRing Setup";
-    inline constexpr wchar_t kProductHeading[] = L"DeltaRing";
 
     inline int Scale(int value, UINT dpi) noexcept {
         return MulDiv(value, static_cast<int>(dpi), 96);
     }
 
-    inline int PointToHeight(int pt, UINT dpi) noexcept {
-        return -MulDiv(pt, static_cast<int>(dpi), 72);
+    inline RECT Scale(const RECT& box, UINT dpi) noexcept {
+        return {Scale(box.left, dpi), Scale(box.top, dpi), Scale(box.right, dpi), Scale(box.bottom, dpi)};
     }
 }

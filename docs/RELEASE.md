@@ -28,7 +28,7 @@ A local build with a higher version than the latest release is left alone, one w
 ## Setup
 
 `DeltaRingSetup.exe` (`release/installer`) finds the Steam installation, shows the installed and the latest version and has one button: Install, Update to x.y.z, Repair, Uninstall, or Try again without a connection. It downloads the latest release, so an old Setup still installs the newest version.
-Everything about its look is in `Theme.h` and the paint code of `Window.cpp`.
+It is the 2003 installer of Halo for Windows in looks: its screens, buttons, sounds and icon are in `release/installer/art`, taken from the disc by `uv run tools/release/import_setup_art.py HALO.iso`. **They belong to Microsoft**; the only change is that the logos of the three companies are painted over. Places, colours and fonts are in `Theme.h` (from the original's `LAYOUTFILE`), painting in `Window.cpp`, pictures and sounds in `Art.cpp`.
 Before a first install it offers a Windows Security exclusion for the two DLLs, never without asking; Windows asks for administrator rights then. The download itself is still scanned. The Microsoft Store edition isn't supported: its folder can't be written.
 Setup isn't signed with a Windows certificate, so SmartScreen warns about an unknown publisher.
 

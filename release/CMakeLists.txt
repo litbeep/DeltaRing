@@ -201,9 +201,15 @@ function(deltaring_configure_installer target_name setup_lib out_dir)
         installer/Main.cpp
         installer/Window.cpp
         installer/Window.h
+        installer/Art.cpp
+        installer/Art.h
+        installer/Art.rc
         installer/app.manifest
         "${CMAKE_BINARY_DIR}/deltaring_installer_version.rc"
     )
+    # A changed picture needs a new resource file
+    file(GLOB art CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/installer/art/*")
+    set_source_files_properties(installer/Art.rc PROPERTIES OBJECT_DEPENDS "${art}")
     target_include_directories(${target_name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(${target_name} PRIVATE cxx_std_17)
     target_compile_definitions(${target_name} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
