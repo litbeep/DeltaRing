@@ -5,7 +5,7 @@ name: build
 # game's binaries, so that stays local (tools/offsets/gen_patterns.py --check, offset_test).
 on:
   push:
-    branches: [master-chief]
+    branches: [master-chief, online-coop]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -36,7 +36,15 @@ jobs:
             -DVCPKG_TARGET_TRIPLET=x64-windows-static-md
 
       - name: Build
-        run: cmake --build build --config Release --target WTSAPI32 offset_test
+        run: cmake --build build --config Release --target WTSAPI32 offset_test loader installer tests
+
+      - name: Test
+        shell: pwsh
+        run: |
+          foreach ($t in Get-ChildItem tests/*_test.cpp) {
+            & "build/Release/$($t.BaseName).exe"
+            if ($LASTEXITCODE -ne 0) { throw "$($t.BaseName) failed" }
+          }
 
       - name: SHA-256
         shell: pwsh

@@ -8,6 +8,15 @@ find_package(SDL2_mixer CONFIG REQUIRED)
 
 set(VERSION "1.3528.0.0")
 
+file(READ "${CMAKE_SOURCE_DIR}/VERSION" DELTARING_VERSION)
+string(STRIP "${DELTARING_VERSION}" DELTARING_VERSION)
+if (NOT DELTARING_VERSION MATCHES "^([0-9]+)\\.([0-9]+)\\.([0-9]+)$")
+    message(FATAL_ERROR "Invalid VERSION file content: '${DELTARING_VERSION}'")
+endif()
+set(DELTARING_VERSION_MAJOR "${CMAKE_MATCH_1}")
+set(DELTARING_VERSION_MINOR "${CMAKE_MATCH_2}")
+set(DELTARING_VERSION_PATCH "${CMAKE_MATCH_3}")
+
 set(WRAPPER_NAME "WTSAPI32")
 set(WRAPPER_DLL_NAME "${WRAPPER_NAME}.dll")
 
@@ -87,6 +96,16 @@ else ()
     target_link_options(${WRAPPER_NAME} PUBLIC -g)
 endif()
 
+if (WIN32)
+    set(DELTARING_FILE_TYPE "VFT_DLL")
+    set(DELTARING_FILE_DESCRIPTION "DeltaRing")
+    set(DELTARING_ORIGINAL_FILENAME "DeltaRing.dll")
+    configure_file("${CMAKE_SOURCE_DIR}/release/version.rc.in" "${CMAKE_BINARY_DIR}/deltaring_mod_version.rc" @ONLY)
+    target_sources(${WRAPPER_NAME} PRIVATE "${CMAKE_BINARY_DIR}/deltaring_mod_version.rc")
+endif()
+
+add_subdirectory(release)
+
 # The offset lookup an MCC update gets (src/offsets), run over the installed game's files (tools/offsets).
 add_executable(offset_test tools/offsets/offset_test.cpp src/offsets/Pattern.cpp src/offsets/Tables.cpp)
 
@@ -98,6 +117,11 @@ foreach (test_file ${TEST_SRC})
     add_executable(${test_name} EXCLUDE_FROM_ALL ${test_file})
     if (MSVC)
         target_compile_options(${test_name} PRIVATE /UNDEBUG /W4)
+    endif()
+    if (test_name MATCHES "^release_")
+        target_link_libraries(${test_name} PRIVATE deltaring_setup_test deltaring_common_test ws2_32)
+        target_compile_definitions(${test_name} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+        set_target_properties(${test_name} PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")
     endif()
     add_dependencies(tests ${test_name})
 endforeach()

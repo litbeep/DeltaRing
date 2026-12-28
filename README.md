@@ -27,15 +27,17 @@ A Splitscreen Mod for Halo the Master Chief Collection
 See the [Feature Guide](#feature-guide) below for how to use each one.
 
 ### Installation
-Good news!  We now have a launcher for quickly setting up the mod.  You can find [the repository here](https://github.com/megabitt01/alpharing-launcher-v2).
-For a quick guide, watch this YouTube video: https://www.youtube.com/watch?v=E_0IjFBD2pI&t=30s
+Download **DeltaRingSetup.exe** from the [Releases](https://github.com/litbeep/DeltaRing/releases/latest) page, run it and click **Install**. It finds the Steam version of the game by itself. Then start the game with anti-cheat (EAC) off.
+
+- DeltaRing updates itself when the game starts. Without a connection the installed version runs.
+- To remove it, run Setup again and click **Uninstall**. Your settings and saves stay.
+- Setup can add a Windows Security exclusion for the mod's two files, only if you say yes. Windows may warn about an unknown publisher, because Setup has no paid certificate; its SHA-256 is in the release notes.
+- For online co-op everybody needs the same version.
 
 #### Manual Installation
 Make sure you have the latest [Microsoft Visual C++ Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe) installed.
 
-Download the latest stable build from the [Releases](https://github.com/kirklandsig/AlphaRing/releases) page.
-
-Place the DLL into the "Halo The Master Chief Collection\mcc\binaries\win64" directory and launch the game with EAC off.
+Place `WTSAPI32.dll` and `DeltaRing.dll` from the release into the "Halo The Master Chief Collection\mcc\binaries\win64" directory and launch the game with EAC off.
 
 For Running on Steam Deck/Linux, add the following command in the Steam Game Launch Options:
 ```
