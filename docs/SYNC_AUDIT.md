@@ -1,6 +1,6 @@
 # Sync audit: Halo CE online co-op with Cursed Halo Again (2026-12-25)
 
-MCC 1.3528.0.0, mod commit `81d0ea7` (DLL SHA-256 `dee4a4ab…`), Workshop mod 2962107814. What the game keeps as state, compared with what the mod keeps equal.
+MCC 1.3528.0.0, mod commit `29c76d2` (DLL SHA-256 `dee4a4ab…`), Workshop mod 2962107814. What the game keeps as state, compared with what the mod keeps equal.
 **bench** = seen on hidden copies on one PC, **code** = read in the binary, the mod's source or the map scripts, not run.
 
 **Meant to be shared:** one world. Every machine simulates all of it and gets only the players' inputs from the host (lockstep), so nothing else is sent. A gap is therefore anything one machine decides from
