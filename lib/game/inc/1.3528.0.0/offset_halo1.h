@@ -42,6 +42,7 @@ DefOffset(OFFSET_HALO1_PF_SCRIPT_TELEPORT, 0xC57B9C) // void (int object, short 
 DefOffset(OFFSET_HALO1_PF_SCRIPT_TELEPORT_VOLUME, 0xC57200) // void (short volume, short flag) - volume_teleport_players_not_inside: every player, through the above
 DefOffset(OFFSET_HALO1_PF_SCRIPT_ENTER_VEHICLE, 0xB062C4) // void (int unit, int vehicle, const char* seat) - unit_enter_vehicle; nothing when the seat is taken
 DefOffset(OFFSET_HALO1_PF_SCRIPT_LOAD_VEHICLE, 0xB067AC) // short (int vehicle, const char* seats, int object_list) - vehicle_load_magic
+DefOffset(OFFSET_HALO1_PF_UNIT_ANIMATE, 0xB012A8) // char (int unit, short what) - plays a unit's animation: 0x25 opens a vehicle (unit_open), 0x26 closes it
 DefOffset(OFFSET_HALO1_PF_SCRIPT_EXIT_VEHICLE, 0xB06EC8) // void (int unit) - unit_exit_vehicle
 DefOffset(OFFSET_HALO1_PF_SCRIPT_SUSPEND, 0xB064B0) // void (int unit, char on) - unit_suspended
 DefOffset(OFFSET_HALO1_PF_SCRIPT_ADD_EQUIPMENT, 0xB1DB54) // uint* (short function, unsigned thread, char, int64) - the script function player_add_equipment itself

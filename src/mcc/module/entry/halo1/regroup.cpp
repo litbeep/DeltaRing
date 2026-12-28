@@ -1,9 +1,9 @@
-// Halo CE missions with 3-4 players: the maps' scripts know two, (players) 0 and 1, and teleport, seat and freeze only
-// those, and a mission has two starting places. What a script does to (players) 1 (the anchor) is done for the players
-// after it (the extras) too, and a player who finds both starting places taken spawns beside a teammate. In kart races,
-// there is a second kart for the extras, and water and lava kill them too. All of it runs in the lockstep
-// simulation and decides from simulation state alone, so every machine does the same on the same tick; nothing is kept
-// between ticks.
+// Halo CE missions with 3-4 players: the maps' scripts know two, (players) 0 and 1, and teleport, seat and freeze
+// only those, and a mission has two starting places. What a script does to (players) 1 (the anchor) is done for the
+// players after it (the extras) too, and a player who finds both starting places taken spawns beside a teammate. In
+// The Pillar of Autumn the extras wake up in cryotubes of their own. In kart races, there is a second kart for the
+// extras, and water and lava kill them too. All of it runs in the lockstep simulation and decides from simulation
+// state alone, so every machine does the same on the same tick; nothing is kept between ticks.
 #include "halo1.h"
 
 #include "global/Global.h"
@@ -24,6 +24,12 @@ namespace Halo1::Entry::Regroup {
                                       {OFFSET_HALO1_PV_OBJECTS, OFFSET_HALO1_PV_NAMED_OBJECTS,
                                        OFFSET_HALO1_PF_OBJECT_PLACEMENT_DATA_NEW, OFFSET_HALO1_PF_OBJECT_NEW,
                                        OFFSET_HALO1_PF_OBJECT_SET_POSITION, OFFSET_HALO1_PF_OBJECT_TELEPORTED}};
+
+    // The same for the cryotubes.
+    ::AlphaRing::Feature tube_feature{"Halo CE cryotubes for players 3 and 4",
+                                      {OFFSET_HALO1_PV_OBJECTS, OFFSET_HALO1_PV_NAMED_OBJECTS,
+                                       OFFSET_HALO1_PF_OBJECT_PLACEMENT_DATA_NEW, OFFSET_HALO1_PF_OBJECT_NEW,
+                                       OFFSET_HALO1_PF_OBJECT_DELETE, OFFSET_HALO1_PF_UNIT_ANIMATE}};
 
     struct Point {
         float x, y, z;
@@ -236,6 +242,95 @@ namespace Halo1::Entry::Regroup {
         return kart;
     }
 
+    // Calls `visit(handle)` for each live object of a type (1 vehicle, 7 machine) until it returns true.
+    template<class Visit>
+    void EachObject(__int64 module, unsigned char type, Visit visit) {
+        char* objects = *(char**)(module + OFFSET_HALO1_PV_OBJECTS);
+        if (objects == nullptr) return;
+        int capacity = *(short*)(objects + 32);
+        char* entries = objects + *(int*)(objects + 52);
+        for (int i = 0; i < capacity; ++i) {
+            char* entry = entries + 12 * i;
+            unsigned short salt = *(unsigned short*)entry;
+            if (salt != 0 && (unsigned char)entry[3] == type && visit((int)((unsigned)salt << 16 | (unsigned)i))) return;
+        }
+    }
+
+    // The cryotube the scripts put the anchor in. The first two players have cryotube_1 and _2.
+    int Tube(__int64 module) {
+        if (!tube_feature.Available()) return -1;
+        int tube = NamedObject(module, "cryotube_2");
+        return tube != -1 && VehicleData(module, tube) && SeatLabel(module, tube, "CT-driver") ? tube : -1;
+    }
+
+    // Those the mod made: the same tag, and none of the scripts' names.
+    bool SpareTube(__int64 module, int tube, int vehicle) {
+        char *a = VehicleData(module, tube), *b = VehicleData(module, vehicle);
+        if (a == nullptr || b == nullptr || *(int*)a != *(int*)b) return false;
+        for (const char* name : {"cryotube_1", "cryotube_2", "x10_tube"})
+            if (NamedObject(module, name) == vehicle) return false;
+        return true;
+    }
+
+    // The room's other chambers are machines with the tube's model but no seat. The nearest one becomes a tube,
+    // one in front of the anchor's tube if there is any: the cutscene shows those.
+    int SpawnTube(__int64 module, int tube) {
+        auto tag_of = (char* (*)(int))(module + OFFSET_HALO1_PF_TAG_GET);
+        auto get = (char* (*)(int, unsigned))(module + OFFSET_HALO1_PF_OBJECT_TRY_AND_GET);
+        constexpr int kModel = 0x34, kMachine = 7;
+        char* tube_data = VehicleData(module, tube);
+        int tag = *(int*)tube_data, chamber = -1;
+        int model = *(int*)(tag_of(tag) + kModel);
+        Point from = Origin(module, tube), facing = *(Point*)(tube_data + 48);
+        float nearest = 0;
+        EachObject(module, kMachine, [&](int object) {
+            char* data = get(object, 1u << kMachine);
+            char* its_tag = data ? tag_of(*(int*)data) : nullptr;
+            if (its_tag == nullptr || *(int*)(its_tag + kModel) != model) return false;
+            bool taken = false; // replaced on this tick: it's gone only at the end
+            Point at = Origin(module, object);
+            EachObject(module, 1, [&](int vehicle) {
+                Point there = Origin(module, vehicle);
+                taken = SpareTube(module, tube, vehicle) && std::abs(there.x - at.x) + std::abs(there.y - at.y) < 0.1f;
+                return taken;
+            });
+            float x = at.x - from.x, y = at.y - from.y, distance = x * x + y * y;
+            constexpr float kBehind = 1e6f;
+            if (x * facing.x + y * facing.y < 0) distance += kBehind;
+            if (!taken && (chamber == -1 || distance < nearest)) {
+                chamber = object;
+                nearest = distance;
+            }
+            return false;
+        });
+        if (chamber == -1) return -1;
+        char* data = get(chamber, 1u << kMachine);
+        alignas(16) char placement[0x100] = {}; // object_placement_data is 0x8C bytes
+        ((void (*)(void*, int, int))(module + OFFSET_HALO1_PF_OBJECT_PLACEMENT_DATA_NEW))(placement, tag, -1);
+        *(Point*)(placement + 0x1C) = Origin(module, chamber);
+        *(Point*)(placement + 0x38) = *(Point*)(data + 48);
+        *(Point*)(placement + 0x44) = *(Point*)(data + 60);
+        int made = ((int (*)(void*))(module + OFFSET_HALO1_PF_OBJECT_NEW))(placement);
+        if (made != -1) ((void (*)(int))(module + OFFSET_HALO1_PF_OBJECT_DELETE))(chamber);
+        return made;
+    }
+
+    // The scripts open and close the anchor's tube; the extras' ones do the same.
+    Halo1Entry(entry_animate, OFFSET_HALO1_PF_UNIT_ANIMATE, char, unit_animate, int unit, short what) {
+        auto original = (unit_animate_t)entry_animate.m_pOriginal;
+        __int64 module = entry_animate.m_target - entry_animate.m_offset;
+        char result = original(unit, what);
+        constexpr short kOpen = 0x25, kClose = 0x26;
+        if ((what != kOpen && what != kClose) || !Campaign(module) || Records(module) < 3) return result;
+        int tube = Tube(module);
+        if (tube == -1 || unit != tube) return result;
+        EachObject(module, 1, [&](int vehicle) {
+            if (SpareTube(module, tube, vehicle)) original(vehicle, what);
+            return false;
+        });
+        return result;
+    }
+
     // An unnamed vehicle with the same tag as `kart`; no script creates one, so it can only be the spare.
     int SpareKart(__int64 module, int kart) {
         char* kart_data = VehicleData(module, kart);
@@ -373,9 +468,18 @@ namespace Halo1::Entry::Regroup {
                 if (spare == -1) spare = SpawnKart(module, kart, kart);
             }
         }
+        int tube = Records(module) >= 3 ? Tube(module) : -1;
         for (int k = 0; k < party.count; ++k) {
             int unit = party.unit[k];
             int in = Vehicle(module, unit);
+            if (vehicle == tube) {
+                if (in != -1) continue;
+                int own = SpawnTube(module, tube);
+                if (own != -1) ((void (*)(int, int, const char*))enter)(unit, own, "CT-driver");
+                Log(module, party.index[k], Vehicle(module, unit) != -1 ? "seated in a cryotube" : "found no cryotube",
+                    party.anchor);
+                continue;
+            }
             if (in == vehicle || (spare != -1 && in == spare)) continue;
             if (spare != -1) {
                 ((void (*)(int, int, const char*))enter)(unit, spare, "WS-driver");
@@ -455,11 +559,14 @@ namespace Halo1::Entry::Regroup {
         // after a death on board the script can mean a player in the back
         if (!LeftToUpdate(module, unit)) original(unit);
         if (vehicle == -1) return;
-        for (int k = 0; k < party.count; ++k)
-            if (Vehicle(module, party.unit[k]) == vehicle && !InBack(module, party.unit[k])) { // those: Update
-                original(party.unit[k]);
-                Log(module, party.index[k], "left the vehicle", party.anchor);
-            }
+        int tube = Tube(module);
+        for (int k = 0; k < party.count; ++k) {
+            int in = Vehicle(module, party.unit[k]);
+            bool same = in == vehicle && !InBack(module, party.unit[k]); // those in the back: Update
+            if (!same && !(vehicle == tube && in != -1 && SpareTube(module, tube, in))) continue;
+            original(party.unit[k]);
+            Log(module, party.index[k], "left the vehicle", party.anchor);
+        }
     }
 
     // From a back seat a player would step out inside the pelican and be flown off. They stay seated until those the
