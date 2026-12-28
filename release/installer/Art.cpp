@@ -5,6 +5,8 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 
+#include <cstring>
+
 namespace DeltaRing::Setup {
     using Microsoft::WRL::ComPtr;
 
@@ -17,40 +19,122 @@ namespace DeltaRing::Setup {
             return loaded ? LockResource(loaded) : nullptr;
         }
 
-        void Play(const void* wave, DWORD flags) noexcept {
-#ifdef DELTARING_TEST_UPDATE
-            (void)wave;
-            (void)flags;
-#else
-            // Only from Windows' own folder: a winmm.dll next to Setup is never loaded.
-            using Fn = BOOL(WINAPI*)(LPCWSTR, HMODULE, DWORD);
-            static const Fn play = [] {
-                const HMODULE winmm = LoadLibraryExW(L"winmm.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-                return winmm ? reinterpret_cast<Fn>(GetProcAddress(winmm, "PlaySoundW")) : nullptr;
-            }();
+#ifndef DELTARING_TEST_UPDATE
+        // Only from Windows' own folder: a winmm.dll next to Setup is never loaded.
+        template <typename Fn>
+        Fn FromWinmm(const char* name) noexcept {
+            static const HMODULE winmm = LoadLibraryExW(L"winmm.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+            return winmm ? reinterpret_cast<Fn>(GetProcAddress(winmm, name)) : nullptr;
+        }
+
+        // PlaySound plays one sound at a time, so the buttons have an output of their own:
+        // Windows mixes the two, and they are heard over a screen's sound.
+        class ButtonOutput {
+        public:
+            void Play(const BYTE* wave, DWORD size) noexcept {
+                if (!open_ || !close_ || !prepare_ || !unprepare_ || !write_ || !reset_)
+                    return;
+                WAVEFORMATEX format{};
+                const BYTE* data = nullptr;
+                DWORD data_size = 0;
+                if (!Parse(wave, size, format, data, data_size))
+                    return;
+                Stop();
+                if (open_(&device_, WAVE_MAPPER, &format, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
+                    device_ = nullptr;
+                    return;
+                }
+                header_ = {};
+                header_.lpData = reinterpret_cast<LPSTR>(const_cast<BYTE*>(data)); // only read
+                header_.dwBufferLength = data_size;
+                if (prepare_(device_, &header_, sizeof(header_)) == MMSYSERR_NOERROR)
+                    write_(device_, &header_, sizeof(header_));
+            }
+
+            void Stop() noexcept {
+                if (!device_)
+                    return;
+                reset_(device_);
+                unprepare_(device_, &header_, sizeof(header_));
+                close_(device_);
+                device_ = nullptr;
+            }
+
+        private:
+            static bool Parse(const BYTE* wave, DWORD size, WAVEFORMATEX& format, const BYTE*& data,
+                              DWORD& data_size) noexcept {
+                if (size < 12 || memcmp(wave, "RIFF", 4) != 0 || memcmp(wave + 8, "WAVE", 4) != 0)
+                    return false;
+                bool has_format = false;
+                for (DWORD at = 12; size - at >= 8;) {
+                    DWORD length = 0;
+                    memcpy(&length, wave + at + 4, sizeof(length));
+                    const BYTE* chunk = wave + at + 8;
+                    if (length > size - at - 8)
+                        return false;
+                    if (memcmp(wave + at, "fmt ", 4) == 0 && length >= sizeof(PCMWAVEFORMAT)) {
+                        memcpy(&format, chunk, sizeof(PCMWAVEFORMAT));
+                        has_format = format.wFormatTag == WAVE_FORMAT_PCM;
+                    } else if (memcmp(wave + at, "data", 4) == 0) {
+                        data = chunk;
+                        data_size = length;
+                        return has_format;
+                    }
+                    const DWORD step = 8 + length + (length & 1);
+                    if (step > size - at)
+                        return false;
+                    at += step;
+                }
+                return false;
+            }
+
+            decltype(&waveOutOpen) open_ = FromWinmm<decltype(&waveOutOpen)>("waveOutOpen");
+            decltype(&waveOutClose) close_ = FromWinmm<decltype(&waveOutClose)>("waveOutClose");
+            decltype(&waveOutPrepareHeader) prepare_ =
+                FromWinmm<decltype(&waveOutPrepareHeader)>("waveOutPrepareHeader");
+            decltype(&waveOutUnprepareHeader) unprepare_ =
+                FromWinmm<decltype(&waveOutUnprepareHeader)>("waveOutUnprepareHeader");
+            decltype(&waveOutWrite) write_ = FromWinmm<decltype(&waveOutWrite)>("waveOutWrite");
+            decltype(&waveOutReset) reset_ = FromWinmm<decltype(&waveOutReset)>("waveOutReset");
+            HWAVEOUT device_ = nullptr;
+            WAVEHDR header_{};
+        };
+
+        ButtonOutput& Buttons() noexcept {
+            static ButtonOutput output;
+            return output;
+        }
+
+        void PlayScreen(const void* wave, DWORD flags) noexcept {
+            static const auto play = FromWinmm<decltype(&PlaySoundW)>("PlaySoundW");
             if (play)
                 play(static_cast<LPCWSTR>(wave), nullptr, flags);
+        }
 #endif
-        }
-
-        void PlayResource(SoundId id, DWORD flags) noexcept {
-            DWORD size = 0;
-            if (const void* wave = FindBytes(static_cast<int>(id), size))
-                Play(wave, SND_MEMORY | SND_ASYNC | SND_NODEFAULT | flags);
-        }
     }
 
+    // Test builds stay silent.
+#ifdef DELTARING_TEST_UPDATE
+    void PlayScreenSound(SoundId, bool) noexcept {}
+    void PlayButtonSound(SoundId) noexcept {}
+    void StopSound() noexcept {}
+#else
     void PlayScreenSound(SoundId id, bool loop) noexcept {
-        PlayResource(id, loop ? SND_LOOP : 0);
+        DWORD size = 0;
+        if (const void* wave = FindBytes(static_cast<int>(id), size))
+            PlayScreen(wave, SND_MEMORY | SND_ASYNC | SND_NODEFAULT | (loop ? SND_LOOP : 0));
     }
 
     void PlayButtonSound(SoundId id) noexcept {
-        PlayResource(id, SND_NOSTOP);
+        DWORD size = 0;
+        if (const void* wave = FindBytes(static_cast<int>(id), size))
+            Buttons().Play(static_cast<const BYTE*>(wave), size);
     }
 
     void StopSound() noexcept {
-        Play(nullptr, 0);
+        PlayScreen(nullptr, 0);
     }
+#endif
 
     void Picture::Reset() noexcept {
         if (bitmap_)

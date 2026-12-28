@@ -23,7 +23,7 @@ namespace DeltaRing::Setup {
         Click = 305,
     };
 
-    // A screen's sound replaces what is playing; a button's sound never interrupts one.
+    // A screen's sound replaces the one before; a button's sound plays over it.
     // Test builds stay silent.
     void PlayScreenSound(SoundId id, bool loop = false) noexcept;
     void PlayButtonSound(SoundId id) noexcept;
