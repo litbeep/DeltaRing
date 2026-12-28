@@ -212,7 +212,7 @@ Every machine needs the same version of the mod. Its maps are ordinary Halo CE m
 
 - **Item boxes and the blue shell in those races** (`race.cpp`, from 3 players): the script asks whether `kart14` is in `triggerNN` and then hands out in one go: a weapon and grenades to the passenger, a shield and health to player 0 and player 1. The mod answers for every kart with a player in it; until the script's next volume test, in the same
   tick and script thread (`0x1C403B0`, thread at `+8`), `(list_get (players) 0/1)` (`0xC57E54`) is that kart's driver and passenger and `vehicle_test_seat` (`0xB06D80`) asks that kart. A driver alone gets no weapon, as the script only arms passengers. The shell is attached (`0xB3BFB0`) to the leading player kart (a tie: the one nearest to its
-  next checkpoint), and its explosion (`0xC581AC`) goes where the shell hangs, so nothing has to be saved. The lightning shrinks everybody, but its flash is drawn on `kart14` only.
+  next checkpoint), and its explosion (`0xC581AC`) goes where the shell hangs, so nothing has to be saved. The lightning shrinks everybody; its flash (effect `kart\scenery\zap\effects\zap`, the same function) is made on every player kart.
 
 ## Halo 2 (read; one failed run)
 

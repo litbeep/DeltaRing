@@ -1,8 +1,8 @@
 // Added karts count in Cursed Halo's races: kart14 and each spare keep their own checkpoint progress in the last
 // unused entries of the hs globals array, so it stays in lockstep and is saved with checkpoints. The script's test
 // of kart14 is answered from the furthest player kart (for checkpoints) or any occupied kart (for item boxes, whose
-// roll redirects list_get and vehicle_test_seat to that kart), the blue shell targets the leading player kart, and the
-// outro camera follows the furthest kart.
+// roll redirects list_get and vehicle_test_seat to that kart), the blue shell targets the leading player kart, the
+// lightning flashes on all of them, and the outro camera follows the furthest kart.
 #include "halo1.h"
 
 #include "global/Global.h"
@@ -12,7 +12,7 @@
 namespace Halo1::Entry::Race {
     EntryFeature("Halo CE karts in races", OFFSET_HALO1_PV_HS_GLOBALS, OFFSET_HALO1_PV_HS_RUNTIME,
                  OFFSET_HALO1_PV_SCENARIO, OFFSET_HALO1_PV_GAME_ENGINE, OFFSET_HALO1_PV_GAME_TIME,
-                 OFFSET_HALO1_PF_OBJECT_IN_TRIGGER, OFFSET_HALO1_PF_OBJECT_TRY_AND_GET,
+                 OFFSET_HALO1_PF_OBJECT_IN_TRIGGER, OFFSET_HALO1_PF_OBJECT_TRY_AND_GET, OFFSET_HALO1_PF_TAG_GET_NAME,
                  OFFSET_HALO1_PF_SCRIPT_LIST_GET, OFFSET_HALO1_PF_SCRIPT_TEST_SEAT,
                  OFFSET_HALO1_PF_SCRIPT_ATTACH, OFFSET_HALO1_PF_SCRIPT_EFFECT_ON_MARKER, OFFSET_HALO1_PF_CAMERA_SET);
 
@@ -426,6 +426,14 @@ namespace Halo1::Entry::Race {
                         break;
                     }
                 }
+            }
+            // The lightning shrinks every player kart, so its flash shows on all of them.
+            const char* name = ((const char* (*)(int))(module + OFFSET_HALO1_PF_TAG_GET_NAME))(effect);
+            if (entry_feature->Available() && name && _stricmp(name, "kart\\scenery\\zap\\effects\\zap") == 0) {
+                int karts[kSlots];
+                int count = CurrentKarts(module, karts);
+                for (int k = 1; k < count; ++k) original(effect, karts[k], marker);
+                if (count > 1) LOG_INFO("[RC] lightning on {} added kart(s)", count - 1);
             }
         }
         original(effect, object, marker);
