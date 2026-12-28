@@ -10,7 +10,7 @@
 // Unreliable packet protocol and resend window for Halo 1 lockstep ticks.
 namespace MCC::Online::TickLink {
     constexpr uint32_t kMagic = 0x43544944;
-    constexpr uint8_t kVersion = 4;
+    constexpr uint8_t kVersion = 5;
     constexpr int kGoneShift = 8;
     constexpr uint8_t kKindAck = 1;
     constexpr uint8_t kKindTicks = 2;
@@ -19,13 +19,13 @@ namespace MCC::Online::TickLink {
     constexpr uint8_t kTicksStarted = 1;
     constexpr uint8_t kTicksLeaving = 2;
     constexpr int kMaxPacket = 1196;
-    constexpr int kTicksPerPacket = 5;
-    constexpr int kMaxPlayers = 4;
+    constexpr int kTicksPerPacket = 2;
+    constexpr int kMaxPlayers = 8;
     constexpr int kActionSize = 48;
     constexpr int kRecordSize = 108;
     constexpr int kWindow = 120;
     constexpr int kPacketsPerCall = 4;
-    constexpr int kMaxClients = 4;
+    constexpr int kMaxClients = 8;
     constexpr int kCaughtUp = 32;
     constexpr int kMaxBehind = 64;
     constexpr uint64_t kResendMs = 500;
@@ -54,8 +54,8 @@ namespace MCC::Online::TickLink {
         int32_t state;
         int32_t index;
         uint32_t seed;
-        uint32_t mask;             // bits 0-3 which of `extra` are set; bits 8-11 players whose machine is gone
-        uint8_t extra[2][48];      // players 2 and 3
+        uint32_t mask;             // bits 0-7 which of `extra` are set; bits 8-15 players whose machine is gone
+        uint8_t extra[6][48];      // players 2-7
     };
 
     // 52 bytes
@@ -91,7 +91,7 @@ namespace MCC::Online::TickLink {
         int32_t first;
     };
 
-    static_assert(sizeof(Tick) == 208, "Tick must be 208 bytes");
+    static_assert(sizeof(Tick) == 400, "Tick must be 400 bytes");
     static_assert(offsetof(Tick, mask) == kRecordSize, "Tick extra fields must follow 108-byte record");
     static_assert(sizeof(Input) == 52, "Input must be 52 bytes");
     static_assert(sizeof(Ack) == 24, "Ack must be 24 bytes");
@@ -216,7 +216,7 @@ namespace MCC::Online::TickLink {
         }
 
         bool OnAck(uint64_t from, const void* data, size_t size, int count, uint64_t now,
-                   uint32_t allowed = 0xE) {
+                   uint32_t allowed = 0xFE) {
             if (!data || size < sizeof(Ack))
                 return false;
 

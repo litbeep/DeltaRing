@@ -22,7 +22,7 @@ namespace MCC::Online::WorldLink {
     constexpr int kMaxChunks = 2048;
     constexpr size_t kMaxBytes = static_cast<size_t>(kMaxChunks) * static_cast<size_t>(kChunk);
     constexpr int kBitmapBytes = kMaxChunks / 8;
-    constexpr int kMaxClients = 4;
+    constexpr int kMaxClients = 8;
     constexpr int kStopSends = 3;
 
     constexpr uint64_t kWantMs = 100;

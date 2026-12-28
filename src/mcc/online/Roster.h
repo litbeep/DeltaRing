@@ -8,17 +8,18 @@
 // Pre-mission player count agreement for Halo 1 online coop with split-screen.
 namespace MCC::Online::Roster {
     constexpr uint32_t kMagic = 0x52544944;
-    constexpr uint8_t kVersion = 1;
+    constexpr uint8_t kVersion = 2;
     constexpr uint8_t kKindReport = 1;
     constexpr uint8_t kKindTable = 2;
-    constexpr int kMaxMachines = 4;
-    constexpr int kMaxPlayers = 4;
+    constexpr int kMaxMachines = 8;
+    constexpr int kMaxPlayers = 8;
+    constexpr int kMaxLocals = 4;
     constexpr uint64_t kReportMs = 200;
     constexpr int kMaxUnanswered = 40;
 
     enum class Stage : uint8_t { Pending = 0, Proposed = 1, Committed = 2 };
 
-    // 24 bytes
+    // 28 bytes
     struct Packet {
         uint32_t magic;
         uint8_t version;
@@ -32,7 +33,7 @@ namespace MCC::Online::Roster {
         uint32_t host_nonce;
     };
 
-    static_assert(sizeof(Packet) == 24, "Packet must be 24 bytes");
+    static_assert(sizeof(Packet) == 28, "Packet must be 28 bytes");
 
     class Agreement {
     public:
@@ -75,7 +76,7 @@ namespace MCC::Online::Roster {
             machines_ = machines;
             self_ = self;
             host_ = host;
-            locals_ = std::clamp(locals, 1, kMaxPlayers);
+            locals_ = std::clamp(locals, 1, kMaxLocals);
             nonce_ = nonce;
 
             if (is_host()) {
@@ -235,7 +236,7 @@ namespace MCC::Online::Roster {
                 ++total;
             }
             for (int i = 0; i < machines && total < kMaxPlayers; ++i) {
-                int want = std::clamp(raw[i], 1, kMaxPlayers) - 1;
+                int want = std::clamp(raw[i], 1, kMaxLocals) - 1;
                 int give = (std::min)(want, kMaxPlayers - total);
                 out[i] += give;
                 total += give;
@@ -245,7 +246,7 @@ namespace MCC::Online::Roster {
 
         bool CountsValid(const uint8_t* counts) const {
             for (int i = 0; i < machines_; ++i) {
-                if (counts[i] < 1 || counts[i] > kMaxPlayers)
+                if (counts[i] < 1 || counts[i] > kMaxLocals)
                     return false;
             }
             return true;
@@ -265,7 +266,7 @@ namespace MCC::Online::Roster {
                 ids_[p.machine] != from || p.client_nonce == 0) {
                 return false;
             }
-            if (p.counts[p.machine] < 1 || p.counts[p.machine] > kMaxPlayers)
+            if (p.counts[p.machine] < 1 || p.counts[p.machine] > kMaxLocals)
                 return false;
             if (p.stage != static_cast<uint8_t>(Stage::Pending) && !CountsValid(p.counts))
                 return false;

@@ -3,6 +3,7 @@
 #include <halo1.h>
 
 #include "mcc/module/entry/entry.h"
+#include "mcc/online/Roster.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -42,7 +43,7 @@ namespace Halo1::Entry {
 
     namespace Resume { // goes on from a co-op checkpoint of an earlier session (resume.cpp)
         // players: 0 while the machines haven't agreed. gone: the host's list of machines that dropped out, a bit per place in `ids`.
-        struct Machines { uint64_t ids[4]; int count; int self; int host; int players; uint32_t gone; };
+        struct Machines { uint64_t ids[MCC::Online::Roster::kMaxMachines]; int count; int self; int host; int players; uint32_t gone; };
         struct Packet { uint64_t from; const uint8_t* data; int size; };
         bool Available();                                                  // the engine side can do it in this build
         void Arm(std::shared_ptr<const MCC::Online::CoopSave::Save> save);   // the next mission, if it is the save's
@@ -62,7 +63,7 @@ namespace Halo1::Entry {
     }
 
     namespace Regroup { // missions with 3-4 players (regroup.cpp), from hot join's spawn hooks
-        constexpr int kPlayers = 4;
+        constexpr int kPlayers = 8;
 
         // (players) lists those with a unit, last record first: the one the scripts call 1, and those after it.
         struct Party {

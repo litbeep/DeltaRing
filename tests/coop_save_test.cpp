@@ -48,6 +48,8 @@ static void TestValidHead() {
     const CS::Head good = MakeGoodHead();
     const uint64_t good_size = sizeof(CS::Head) + good.packed_size;
     CHECK(CS::ValidHead(good, good_size));
+    const CS::Head eight = MakeGoodHead(4, 8);
+    CHECK(CS::ValidHead(eight, sizeof(CS::Head) + eight.packed_size));
 
     // Wrong file size.
     CHECK(!CS::ValidHead(good, good_size - 1));
@@ -70,9 +72,9 @@ static void TestValidHead() {
     check_bad([](CS::Head& h) { h.state_size = h.raw_size + 1; });
     check_bad([](CS::Head& h) { h.raw_size = static_cast<uint32_t>(CS::kMaxRaw + 1); });
     check_bad([](CS::Head& h) { h.players = 1; });
-    check_bad([](CS::Head& h) { h.players = 5; });
+    check_bad([](CS::Head& h) { h.players = MCC::Online::Roster::kMaxPlayers + 1; });
     check_bad([](CS::Head& h) { h.machines = 1; });
-    check_bad([](CS::Head& h) { h.machines = 5; });
+    check_bad([](CS::Head& h) { h.machines = MCC::Online::Roster::kMaxMachines + 1; });
     check_bad([](CS::Head& h) { h.machines = 3; h.players = 2; });
 
     // One flipped bit anywhere before head_hash.

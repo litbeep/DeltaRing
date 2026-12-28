@@ -95,8 +95,8 @@ namespace MCC::Online::CoopSave {
         void WriteOne(Head head, std::vector<uint8_t> raw) {
             if (raw.empty() || raw.size() > kMaxRaw ||
                 head.state_size == 0 || head.state_size > raw.size() ||
-                head.players < 2 || head.players > 4 ||
-                head.machines < 2 || head.machines > 4 ||
+                head.players < 2 || head.players > Roster::kMaxPlayers ||
+                head.machines < 2 || head.machines > Roster::kMaxMachines ||
                 head.players < head.machines) {
                 LOG_WARNING("[CS] refusing to write invalid save (players {}, machines {}, state {}, raw {})",
                             head.players, head.machines, head.state_size, raw.size());
@@ -183,7 +183,7 @@ namespace MCC::Online::CoopSave {
         (void)machines;
         if (!campaign)
             return false;
-        for (int players = 2; players <= 4; ++players) {
+        for (int players = 2; players <= Roster::kMaxPlayers; ++players) {
             if (players < min_players)
                 continue;
             Head h{};
@@ -194,7 +194,7 @@ namespace MCC::Online::CoopSave {
     }
 
     std::shared_ptr<const Save> Load(const uint8_t campaign[16], int players) {
-        if (!campaign || players < 2 || players > 4)
+        if (!campaign || players < 2 || players > Roster::kMaxPlayers)
             return nullptr;
 
         std::string path = SavePath(campaign, players);
@@ -250,7 +250,7 @@ namespace MCC::Online::CoopSave {
             return nullptr;
 
         std::vector<Head> heads;
-        for (int players = 2; players <= 4; ++players) {
+        for (int players = 2; players <= Roster::kMaxPlayers; ++players) {
             if (players < min_players)
                 continue;
             Head h{};

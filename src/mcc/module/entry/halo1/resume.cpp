@@ -5,6 +5,7 @@
 #include "mcc/online/CoopSave.h"
 #include "mcc/online/Online.h"
 #include "mcc/online/Pack.h"
+#include "mcc/online/Roster.h"
 #include "mcc/online/WorldLink.h"
 
 #include <algorithm>
@@ -259,7 +260,7 @@ namespace Halo1::Entry::Resume {
         void Capture(uintptr_t base, const World::Holder& holder, const uint8_t* saved) {
             int16_t players = 0;
             std::memcpy(&players, saved + 292, sizeof(players));
-            if (players < 2 || players > 4) {
+            if (players < 2 || players > MCC::Online::Roster::kMaxPlayers) {
                 LOG_INFO("[RS] capture skipped: player count {}", players);
                 return;
             }
@@ -346,7 +347,7 @@ namespace Halo1::Entry::Resume {
                 std::memcpy(&host_id, options + 760, sizeof(host_id));
                 is_host = (host_id == 0);
                 s_is_host = is_host;
-                if (online && mode == 1 && machines >= 2 && machines <= 4) {
+                if (online && mode == 1 && machines >= 2 && machines <= MCC::Online::Roster::kMaxMachines) {
                     s_launch_machines = static_cast<uint8_t>(machines);
                     s_launch_valid = true;
                 }

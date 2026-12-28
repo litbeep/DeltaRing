@@ -17,7 +17,8 @@
 
 namespace MCC::Online {
     namespace {
-        constexpr uint32_t kMaxPlayers = 4;
+        constexpr uint32_t kMaxPlayers = 8;
+        constexpr uint32_t kHalo2MaxPlayers = 4;
 
         // Campaign database player limits (engine and roster, Halo 1 and Halo 2).
         constexpr size_t kHalo1Engine = 0x14C;
@@ -80,16 +81,16 @@ namespace MCC::Online {
         if (!database)
             return;
 
-        // Raise the campaign database limits and classic group limit to 4 when they differ.
+        // Raise the Halo 1 campaign database limits and classic group limit to 8; Halo 2 stays at 4.
         if (read_u32(database, kHalo1Engine) != kMaxPlayers ||
             read_u32(database, kHalo1Roster) != kMaxPlayers ||
-            read_u32(database, kHalo2Engine) != kMaxPlayers ||
-            read_u32(database, kHalo2Roster) != kMaxPlayers) {
+            read_u32(database, kHalo2Engine) != kHalo2MaxPlayers ||
+            read_u32(database, kHalo2Roster) != kHalo2MaxPlayers) {
             write_u32(database, kHalo1Engine, kMaxPlayers);
             write_u32(database, kHalo1Roster, kMaxPlayers);
-            write_u32(database, kHalo2Engine, kMaxPlayers);
-            write_u32(database, kHalo2Roster, kMaxPlayers);
-            LOG_INFO("[Online] campaign limits -> {}", kMaxPlayers);
+            write_u32(database, kHalo2Engine, kHalo2MaxPlayers);
+            write_u32(database, kHalo2Roster, kHalo2MaxPlayers);
+            LOG_INFO("[Online] campaign limits -> h1={} h2={}", kMaxPlayers, kHalo2MaxPlayers);
         }
 
         if (*s_group_limit != want) {
@@ -103,7 +104,7 @@ namespace MCC::Online {
     }
 
     bool SetHalo1Override(int n) {
-        if (n != 0 && n != 2 && n != 3 && n != 4)
+        if (n != 0 && (n < 2 || n > static_cast<int>(kMaxPlayers)))
             return false;
         if (!s_available || MCC::IsInGame())
             return false;

@@ -46,7 +46,7 @@ namespace MCC::Online::ResumeMenu {
             auto* setting = AlphaRing::Global::MCC::Splitscreen();
             if (!setting || !setting->b_override)
                 return squad;
-            return squad + std::clamp(MCC::Splitscreen::PlayerCount(), 1, Roster::kMaxPlayers) - 1;
+            return squad + std::clamp(MCC::Splitscreen::PlayerCount(), 1, Roster::kMaxLocals) - 1;
         }
 
         bool Usable(uint32_t title, int squad) {

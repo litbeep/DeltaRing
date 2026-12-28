@@ -115,7 +115,7 @@ namespace Halo1::Entry::Online {
         // Published roster table, read lock-free from several threads.
         std::atomic<int> s_roster_total{0};
         std::atomic<int> s_roster_locals{1};
-        std::atomic<int> s_roster_guests[Roster::kMaxPlayers - 1]{-1, -1, -1};
+        std::atomic<int> s_roster_guests[Roster::kMaxLocals - 1]{-1, -1, -1};
 
         std::atomic<DWORD> s_pump_thread_id{0};
         std::atomic<uint64_t> s_pump_last_ms{0};
@@ -128,7 +128,7 @@ namespace Halo1::Entry::Online {
 
         struct Extras {
             uint32_t mask = 0;
-            uint8_t actions[2][48]{};
+            uint8_t actions[6][48]{};
         };
 
         struct RosterOptions {
@@ -151,7 +151,7 @@ namespace Halo1::Entry::Online {
             int total = 0;
             int machines = 0;
             int locals = 1;
-            int guests[Roster::kMaxPlayers - 1]{-1, -1, -1};
+            int guests[Roster::kMaxLocals - 1]{-1, -1, -1};
         };
 
         // Lock order: s_service_mutex, then s_mutex.
@@ -180,7 +180,7 @@ namespace Halo1::Entry::Online {
         bool s_logged_first_recv = false;
         bool s_logged_first_ack[TickLink::kMaxClients]{};
         bool s_logged_first_input[TickLink::kMaxPlayers]{};
-        bool s_skip_held[Roster::kMaxPlayers]{};
+        bool s_skip_held[Roster::kMaxLocals]{};
         bool s_logged_caught_up = false;
         bool s_logged_index_mismatch = false;
         bool s_logged_partner_warn = false;
@@ -215,14 +215,14 @@ namespace Halo1::Entry::Online {
                 ClearPublishedRoster();
                 return;
             }
-            for (int s = 1; s < Roster::kMaxPlayers; ++s)
+            for (int s = 1; s < Roster::kMaxLocals; ++s)
                 s_roster_guests[s - 1].store(s_roster.Guest(s), std::memory_order_release);
             s_roster_locals.store(s_roster.locals(), std::memory_order_release);
             s_roster_total.store(s_roster.total(), std::memory_order_release);
         }
 
         int LocalGuest(int slot) {
-            if (slot < 1 || slot >= Roster::kMaxPlayers)
+            if (slot < 1 || slot >= Roster::kMaxLocals)
                 return -1;
             return s_roster_guests[slot - 1].load(std::memory_order_acquire);
         }
@@ -242,7 +242,7 @@ namespace Halo1::Entry::Online {
             auto* setting = AlphaRing::Global::MCC::Splitscreen();
             if (!setting || !setting->b_override)
                 return 1;
-            return std::clamp(MCC::Splitscreen::PlayerCount(), 1, Roster::kMaxPlayers);
+            return std::clamp(MCC::Splitscreen::PlayerCount(), 1, Roster::kMaxLocals);
         }
 
         bool ReadRosterOptions(uintptr_t base, RosterOptions& out) {
@@ -290,7 +290,7 @@ namespace Halo1::Entry::Online {
             snap.total = s_roster.total();
             snap.machines = s_roster.machines();
             snap.locals = s_roster.locals();
-            for (int s = 1; s < Roster::kMaxPlayers; ++s)
+            for (int s = 1; s < Roster::kMaxLocals; ++s)
                 snap.guests[s - 1] = s_roster.Guest(s);
             return snap;
         }
@@ -485,7 +485,7 @@ namespace Halo1::Entry::Online {
         void ApplyPlayerCount(uintptr_t base, const char* where) {
             int target = Players(base);
             // Offline (no client number) an override must not add players to a solo or split-screen game.
-            if (!base || target < 3 || target > 4 || ClientId(base) < 0)
+            if (!base || target < 3 || target > Roster::kMaxPlayers || ClientId(base) < 0)
                 return;
             auto* count = reinterpret_cast<uint16_t*>(base + OFFSET_HALO1_PV_PLAYER_COUNT);
             uint16_t was = *count;
@@ -500,7 +500,7 @@ namespace Halo1::Entry::Online {
         void ApplySaveHeader(uintptr_t base) {
             constexpr size_t kSaveHeaderPlayerCount = 292;
             int target = Players(base);
-            if (!base || target < 3 || target > 4 || ClientId(base) < 0)
+            if (!base || target < 3 || target > Roster::kMaxPlayers || ClientId(base) < 0)
                 return;
             auto* header = *reinterpret_cast<char**>(base + OFFSET_HALO1_PV_SAVE_HEADER);
             if (!header)
@@ -518,7 +518,7 @@ namespace Halo1::Entry::Online {
 
         void ApplyOwnedPlayer(uintptr_t base, const char* where) {
             int idx = ClientId(base);
-            if (!base || idx < 0 || idx > 3)
+            if (!base || idx < 0 || idx >= Roster::kMaxPlayers)
                 return;
             auto* role = reinterpret_cast<int32_t*>(base + OFFSET_HALO1_PV_COOP_OWNED_PLAYER);
             if (*role == idx)
@@ -622,15 +622,15 @@ namespace Halo1::Entry::Online {
             uint32_t nonce = 0;
             uint64_t paused_ms = 0;
             uint32_t skip_pressed = 0;
-            bool skip_now[Roster::kMaxPlayers]{};
-            for (int slot = 1; slot < Roster::kMaxPlayers; ++slot) {
+            bool skip_now[Roster::kMaxLocals]{};
+            for (int slot = 1; slot < Roster::kMaxLocals; ++slot) {
                 if (LocalGuest(slot) >= 0)
                     skip_now[slot] = SkipDown(base, slot);
             }
             {
                 std::lock_guard<std::mutex> lock(s_mutex);
                 SyncGenerationLocked(base);
-                for (int slot = 1; slot < Roster::kMaxPlayers; ++slot) {
+                for (int slot = 1; slot < Roster::kMaxLocals; ++slot) {
                     if (skip_now[slot] && !s_skip_held[slot])
                         skip_pressed |= 1u << slot;
                     s_skip_held[slot] = skip_now[slot];
@@ -663,7 +663,7 @@ namespace Halo1::Entry::Online {
             if (start_done)
                 Repair::HostFrame(base, nonce, host_end);
 
-            for (int slot = 1; slot < Roster::kMaxPlayers; ++slot) {
+            for (int slot = 1; slot < Roster::kMaxLocals; ++slot) {
                 if (skip_pressed & (1u << slot))
                     LOG_INFO("[CT] skip pressed (slot {})", slot);
             }
@@ -721,8 +721,8 @@ namespace Halo1::Entry::Online {
                 *reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_SEND_SKIN) = 0;
 
             // Client 1 too: the engine's own message has its press only once, and the next message mostly clears it unseen.
-            bool skip_now[Roster::kMaxPlayers]{};
-            for (int slot = 0; slot < Roster::kMaxPlayers; ++slot) {
+            bool skip_now[Roster::kMaxLocals]{};
+            for (int slot = 0; slot < Roster::kMaxLocals; ++slot) {
                 if (slot == 0 || LocalGuest(slot) >= 0)
                     skip_now[slot] = SkipDown(base, slot);
             }
@@ -732,7 +732,7 @@ namespace Halo1::Entry::Online {
             {
                 std::lock_guard<std::mutex> lock(s_mutex);
                 SyncGenerationLocked(base);
-                for (int slot = 0; slot < Roster::kMaxPlayers; ++slot) {
+                for (int slot = 0; slot < Roster::kMaxLocals; ++slot) {
                     if (skip_now[slot] && !s_skip_held[slot])
                         skip_pressed |= 1u << slot;
                     s_skip_held[slot] = skip_now[slot];
@@ -743,7 +743,7 @@ namespace Halo1::Entry::Online {
                 repair_ready = (*reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_READY) != 0) &&
                                s_client_link.started() && s_roster.Usable();
             }
-            for (int slot = 0; slot < Roster::kMaxPlayers; ++slot) {
+            for (int slot = 0; slot < Roster::kMaxLocals; ++slot) {
                 if (skip_pressed & (1u << slot))
                     LOG_INFO("[CT] skip pressed (slot {})", slot);
             }
@@ -957,7 +957,7 @@ namespace Halo1::Entry::Online {
                     auto it = s_extras.find(front.index);
                     s_tick_extras = (it != s_extras.end()) ? it->second : Extras{};
                     if (front.state == 0)
-                        s_tick_gone.store((s_tick_extras.mask >> TickLink::kGoneShift) & 0xFu, std::memory_order_release);
+                        s_tick_gone.store((s_tick_extras.mask >> TickLink::kGoneShift) & 0xFFu, std::memory_order_release);
                     // State ticks leave the queue elsewhere, so older entries can remain.
                     s_extras.erase(s_extras.begin(), s_extras.upper_bound(front.index));
                 }
@@ -985,11 +985,11 @@ namespace Halo1::Entry::Online {
             bool set = false;
             uint8_t action[TickLink::kActionSize]{};
         };
-        SavedLocal saved[Roster::kMaxPlayers - 1]{};
+        SavedLocal saved[Roster::kMaxLocals - 1]{};
         int saved_count = 0;
 
         if (id == 0 && slots && mask) {
-            for (int j = 1; j < Roster::kMaxPlayers; ++j) {
+            for (int j = 1; j < Roster::kMaxLocals; ++j) {
                 int player = LocalGuest(j);
                 if (player < 0)
                     continue;
@@ -1117,8 +1117,12 @@ namespace Halo1::Entry::Online {
         }
 
         uint32_t seed = *reinterpret_cast<uint32_t*>(base + OFFSET_HALO1_PV_RANDOM_SEED);
-        LOG_INFO("[CT] sum tick={} seed={:#x} p0={} p1={} p2={} p3={}",
-                 tick, seed, FormatPos(base, 0), FormatPos(base, 1), FormatPos(base, 2), FormatPos(base, 3));
+        std::string extra_pos;
+        int total = Players(base);
+        for (int p = 4; p < total; ++p)
+            extra_pos += " p" + std::to_string(p) + "=" + FormatPos(base, static_cast<unsigned>(p));
+        LOG_INFO("[CT] sum tick={} seed={:#x} p0={} p1={} p2={} p3={}{}",
+                 tick, seed, FormatPos(base, 0), FormatPos(base, 1), FormatPos(base, 2), FormatPos(base, 3), extra_pos);
         return ret;
     }
 
@@ -1132,12 +1136,18 @@ namespace Halo1::Entry::Online {
         ApplyOwnedPlayer(base, "setup");
     }
 
+    // The game's array has room for 4 inputs. With 5 to 8 players a machine that knew the count before its map loaded
+    // wrote past it and crashed. The others are made at player creation.
+    Halo1Entry(entry_players_setup, OFFSET_HALO1_PF_PLAYERS_SETUP, int64_t, players_setup, int count, char* options) {
+        return ((players_setup_t)entry_players_setup.m_pOriginal)((std::min)(count, 4), options);
+    }
+
     Halo1Entry(entry_create_player, OFFSET_HALO1_PF_CREATE_PLAYER, int, create_player,
                uintptr_t a1, int a2, int16_t local_slot, uintptr_t a4) {
         if (t_in_create_players) {
             int player = t_create_player_index++;
             if (local_slot == -1 && Active()) {
-                for (int slot = 1; slot < Roster::kMaxPlayers; ++slot) {
+                for (int slot = 1; slot < Roster::kMaxLocals; ++slot) {
                     if (LocalGuest(slot) == player) {
                         LOG_INFO("[CR] guest created player={} local_slot={}", player, slot);
                         local_slot = static_cast<int16_t>(slot);
@@ -1700,7 +1710,7 @@ namespace Halo1::Entry::Online {
                             continue;
                         }
                         uint32_t allowed = override_on
-                            ? 0xEu
+                            ? 0xFEu
                             : ((ack.client < TickLink::kMaxClients ? (1u << ack.client) : 0u) | s_roster.GuestMask(pkt.from));
                         if (!s_host_link.OnAck(pkt.from, pkt.data, static_cast<size_t>(pkt.size), count, now, allowed)) {
                             if (now - s_last_reject_ms >= kStatusIntervalMs) {
@@ -1723,7 +1733,7 @@ namespace Halo1::Entry::Online {
                         if (s_engine_lost.load(std::memory_order_acquire) || s_host_link.Silent(now))
                             s_takeover.store(true, std::memory_order_release);
                         uint32_t present = 1u;
-                        for (int slot = 1; slot < Roster::kMaxPlayers; ++slot) {
+                        for (int slot = 1; slot < Roster::kMaxLocals; ++slot) {
                             int g = LocalGuest(slot);
                             if (g >= 0 && g < count)
                                 present |= (1u << g);

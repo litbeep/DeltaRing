@@ -505,8 +505,8 @@ static void TestMalformedPacketsAndIndexJump() {
     bad.client = 0;
     CHECK(!host.OnAck(10, &bad, sizeof(bad), 3, 100));
     bad = good_ack;
-    bad.client = 4;
-    CHECK(!host.OnAck(10, &bad, sizeof(bad), 5, 100));
+    bad.client = Link::kMaxClients;
+    CHECK(!host.OnAck(10, &bad, sizeof(bad), Link::kMaxClients + 1, 100));
     CHECK(!host.peer(2).connected);
 
     // Client 1 is now accepted.
@@ -785,9 +785,9 @@ static void TestInputValidationAndEmptyList() {
     CHECK(!host.OnAck(10, pc.data(), pc.size(), 3, 210));
     CHECK(host.peer(1).seq == 5);
 
-    // inputs = 5 (> kMaxPlayers): rejected without changing state.
-    Link::Ack too_many{Link::kMagic, Link::kVersion, Link::kKindAck, 1, 3, 0x11111111u, 1, 8, 5, 0, 0};
-    std::vector<uint8_t> pm(sizeof(Link::Ack) + 5 * sizeof(Link::Input));
+    // inputs > kMaxPlayers: rejected without changing state.
+    Link::Ack too_many{Link::kMagic, Link::kVersion, Link::kKindAck, 1, 3, 0x11111111u, 1, 8, Link::kMaxPlayers + 1, 0, 0};
+    std::vector<uint8_t> pm(sizeof(Link::Ack) + (Link::kMaxPlayers + 1) * sizeof(Link::Input));
     std::memcpy(pm.data(), &too_many, sizeof(too_many));
     CHECK(!host.OnAck(10, pm.data(), pm.size(), 3, 220));
     CHECK(host.peer(1).seq == 5);
@@ -1348,23 +1348,61 @@ static void TestLeaving() {
 }
 
 static void TestVersion3RefusedAndSizes() {
-    static_assert(sizeof(Link::Tick) == 208, "Tick must stay 208 bytes");
+    static_assert(sizeof(Link::Tick) == 400, "Tick must be 400 bytes");
     static_assert(sizeof(Link::Input) == 52, "Input must stay 52 bytes");
     static_assert(sizeof(Link::Ack) == 24, "Ack must stay 24 bytes");
     static_assert(sizeof(Link::Header) == 16, "Header must stay 16 bytes");
-    static_assert(Link::kVersion == 4, "kVersion must be 4");
+    static_assert(Link::kVersion == 5, "kVersion must be 5");
 
     Link::Host host;
-    Link::Ack v3_ack{Link::kMagic, 3, Link::kKindAck, 1, 3, 0x11223344u, 1, 1, 0, 0, 0};
-    CHECK(!host.OnAck(10, &v3_ack, sizeof(v3_ack), 3, 100));
+    Link::Ack v4_ack{Link::kMagic, 4, Link::kKindAck, 1, 3, 0x11223344u, 1, 1, 0, 0, 0};
+    CHECK(!host.OnAck(10, &v4_ack, sizeof(v4_ack), 3, 100));
     CHECK(!host.peer(1).connected);
 
     Link::Client client;
     client.Reset(0x11223344u, 1);
-    Link::Header v3_hdr{Link::kMagic, 3, Link::kKindTicks, 0, Link::kTicksStarted, 0x11223344u, 1};
-    CHECK(!client.OnTicks(&v3_hdr, sizeof(v3_hdr), 100));
+    Link::Header v4_hdr{Link::kMagic, 4, Link::kKindTicks, 0, Link::kTicksStarted, 0x11223344u, 1};
+    CHECK(!client.OnTicks(&v4_hdr, sizeof(v4_hdr), 100));
     CHECK(!client.started());
     CHECK(client.heard() == 0);
+}
+
+static void TestEightPlayersAndGoneBit7() {
+    constexpr uint64_t kClientId = 0x9007;
+    constexpr int kCount = 8;
+
+    Link::Host host;
+    Link::Client client;
+    client.Reset(0x88880001u, 1);
+
+    // Players 2-7 set in extra[0..5], plus gone bit 7.
+    Link::Tick t = MakeTick(1);
+    t.state = 0;
+    t.mask = 0xFCu | (1u << (Link::kGoneShift + 7));
+    for (int e = 0; e < 6; ++e) {
+        for (int b = 0; b < Link::kActionSize; ++b)
+            t.extra[e][b] = static_cast<uint8_t>((e * 37 + b * 11 + 3) & 0xFF);
+    }
+    CHECK(host.Push(t));
+
+    // Default allowed mask (0xFE) accepts player 7 on client 7.
+    Link::Input p7{};
+    p7.player = 7;
+    FillAction(p7.action, 7, 1);
+    auto ack = BuildAck(7, kCount, 0x88880001u, 1, 1, {p7});
+    CHECK(host.OnAck(kClientId, ack.data(), ack.size(), kCount, 0));
+    CHECK(host.Action(7, 0) != nullptr);
+    CHECK(std::memcmp(host.Action(7, 0), p7.action, Link::kActionSize) == 0);
+
+    host.Service(0, true, false, [&](uint64_t, const void* data, int size) {
+        CHECK(client.OnTicks(data, static_cast<size_t>(size), 0));
+    });
+
+    Link::Tick got{};
+    CHECK(client.Pop(got));
+    CHECK(got.mask == t.mask);
+    CHECK(((got.mask >> Link::kGoneShift) & 0xFFu) == (1u << 7));
+    CHECK(std::memcmp(&got, &t, sizeof(Link::Tick)) == 0);
 }
 
 static void TestAdvanceStallAndHealthyVsSilent() {
@@ -1620,6 +1658,7 @@ int main() {
     TestQuietAndRest();
     TestShouldWaitStopsAtWaitSilentMs();
     TestGoneMaskRoundTrip();
+    TestEightPlayersAndGoneBit7();
     TestSkipPress();
     std::printf("tick link: all checks passed\n");
     return 0;

@@ -38,6 +38,7 @@ DefOffset(OFFSET_HALO1_PV_RESPAWN_WAITING, 0x2B23718) // byte: a player has no b
 DefOffset(OFFSET_HALO1_PV_RESPAWN_TICKS, 0x2B2373E) // int16: for how long, the co-op respawn is tried after 90
 
 // missions with 3-4 players (module/entry/halo1/regroup.cpp); the first six are what script functions call, only they do
+DefOffset(OFFSET_HALO1_PF_PLAYERS_SETUP, 0xAB0408) // int64 (int count, char* options) - gives each player an input as the map loads, in an array of 4 on the stack
 DefOffset(OFFSET_HALO1_PF_SCRIPT_TELEPORT, 0xC57B9C) // void (int object, short flag, char move) - object_teleport, and object_set_facing with move 0
 DefOffset(OFFSET_HALO1_PF_SCRIPT_TELEPORT_VOLUME, 0xC57200) // void (short volume, short flag) - volume_teleport_players_not_inside: every player, through the above
 DefOffset(OFFSET_HALO1_PF_SCRIPT_ENTER_VEHICLE, 0xB062C4) // void (int unit, int vehicle, const char* seat) - unit_enter_vehicle; nothing when the seat is taken

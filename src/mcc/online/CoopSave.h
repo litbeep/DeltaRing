@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Roster.h"
 #include "WorldLink.h"
 
 #include <cstddef>
@@ -68,9 +69,9 @@ namespace MCC::Online::CoopSave {
             return false;
         if (file_size != static_cast<uint64_t>(sizeof(Head)) + static_cast<uint64_t>(h.packed_size))
             return false;
-        if (h.players < 2 || h.players > 4)
+        if (h.players < 2 || h.players > Roster::kMaxPlayers)
             return false;
-        if (h.machines < 2 || h.machines > 4)
+        if (h.machines < 2 || h.machines > Roster::kMaxMachines)
             return false;
         if (h.players < h.machines)
             return false;

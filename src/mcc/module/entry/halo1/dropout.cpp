@@ -15,7 +15,7 @@ namespace Halo1::Entry::Dropout {
                                           OFFSET_HALO1_PF_OBJECT_TRY_AND_GET, OFFSET_HALO1_PV_RESPAWN_WAITING,
                                           OFFSET_HALO1_PV_RESPAWN_TICKS}};
 
-    constexpr int kPlayers = 4;
+    constexpr int kPlayers = 8;
 
     bool Campaign(__int64 module) { return *(void**)(module + OFFSET_HALO1_PV_GAME_ENGINE) == nullptr; }
 

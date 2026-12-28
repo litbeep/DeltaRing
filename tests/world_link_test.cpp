@@ -457,10 +457,13 @@ static void TestWrongNonceAndClient() {
     CHECK(!host.OnPacket(10, 2, 0x1111u, w.data(), w.size(), 0));
     CHECK(!host.OnPacket(10, 1, 0x2222u, w.data(), w.size(), 0));
     CHECK(!host.OnPacket(10, 0, 0x1111u, w.data(), w.size(), 0));
-    CHECK(!host.OnPacket(10, 4, 0x1111u, w.data(), w.size(), 0));
+    CHECK(!host.OnPacket(10, WL::kMaxClients, 0x1111u, w.data(), w.size(), 0));
     CHECK(!host.Busy());
     CHECK(host.OnPacket(10, 1, 0x1111u, w.data(), w.size(), 0));
     CHECK(host.Busy());
+    auto w7 = MakeWantPacket(7, 0x1117u, 1, 10);
+    CHECK(host.OnPacket(70, 7, 0x1117u, w7.data(), w7.size(), 0));
+    CHECK((host.Clients(0) & (1u << 7)) != 0);
 }
 
 static void TestTooLargeAndRefuse() {

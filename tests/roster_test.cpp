@@ -76,8 +76,11 @@ struct FakeNetwork {
     }
 };
 
-static std::array<uint64_t, 4> MakeIds(uint64_t base) {
-    return {base + 1, base + 2, base + 3, base + 4};
+static std::array<uint64_t, Roster::kMaxMachines> MakeIds(uint64_t base) {
+    std::array<uint64_t, Roster::kMaxMachines> ids{};
+    for (int i = 0; i < Roster::kMaxMachines; ++i)
+        ids[i] = base + 1 + static_cast<uint64_t>(i);
+    return ids;
 }
 
 static Roster::Packet MakeReport(uint8_t machine, uint8_t machines, Roster::Stage stage,
@@ -147,7 +150,7 @@ static void CheckConsistentUsable(const Roster::Agreement* nodes, int machines,
         }
 
         ref_locals[i] = nodes[i].locals();
-        CHECK(ref_locals[i] >= 1 && ref_locals[i] <= Roster::kMaxPlayers);
+        CHECK(ref_locals[i] >= 1 && ref_locals[i] <= Roster::kMaxLocals);
         uint32_t own_guests = 0;
         for (int slot = 1; slot < ref_locals[i]; ++slot) {
             int g = nodes[i].Guest(slot);
@@ -227,15 +230,15 @@ static void TestLossySimulation() {
                 CheckConsistentUsable(nodes, machines, ids.data());
             }
 
-            // Expected table: everyone gets 1, then guests in machine order up to 4.
-            int expected[4]{};
+            // Expected table: everyone gets 1, then guests in machine order up to kMaxPlayers.
+            int expected[Roster::kMaxMachines]{};
             int exp_total = 0;
             for (int i = 0; i < machines; ++i) {
                 expected[i] = 1;
                 ++exp_total;
             }
-            for (int i = 0; i < machines && exp_total < 4; ++i) {
-                int give = (std::min)(locals[i] - 1, 4 - exp_total);
+            for (int i = 0; i < machines && exp_total < Roster::kMaxPlayers; ++i) {
+                int give = (std::min)(locals[i] - 1, Roster::kMaxPlayers - exp_total);
                 expected[i] += give;
                 exp_total += give;
             }
@@ -476,14 +479,89 @@ static void TestCapAtFourAndHostNotZero() {
 
     for (int i = 0; i < 3; ++i) {
         CHECK(nodes[i].stage() == Roster::Stage::Committed);
-        CHECK(nodes[i].total() == 4);
+        CHECK(nodes[i].total() == 7);
         CHECK(nodes[i].GuestMask(ids[0]) == (1u << 3));
-        CHECK(nodes[i].GuestMask(ids[1]) == 0);
-        CHECK(nodes[i].GuestMask(ids[2]) == 0);
+        CHECK(nodes[i].GuestMask(ids[1]) == ((1u << 4) | (1u << 5)));
+        CHECK(nodes[i].GuestMask(ids[2]) == (1u << 6));
     }
     CHECK(nodes[0].locals() == 2 && nodes[0].Guest(1) == 3);
-    CHECK(nodes[1].locals() == 1 && nodes[1].Guest(1) == -1);
-    CHECK(nodes[2].locals() == 1 && nodes[2].Guest(1) == -1);
+    CHECK(nodes[1].locals() == 3 && nodes[1].Guest(1) == 4 && nodes[1].Guest(2) == 5);
+    CHECK(nodes[2].locals() == 2 && nodes[2].Guest(1) == 6);
+}
+
+static void TestEightPlayersOnFourMachines() {
+    auto ids = MakeIds(0x5500u);
+    Roster::Agreement nodes[4];
+    for (int i = 0; i < 4; ++i)
+        nodes[i].Reset(ids.data(), 4, i, 0, 2, 800u + static_cast<uint32_t>(i));
+
+    FakeNetwork net(99u);
+    for (uint64_t now = 0; now <= 2000; now += 20) {
+        net.DeliverDue(now, [&](uint64_t from, uint64_t to, const void* data, size_t size) {
+            for (int i = 0; i < 4; ++i) {
+                if (ids[i] == to) {
+                    nodes[i].OnPacket(from, data, size, now,
+                                      [&](uint64_t rto, const void* rdata, int rsize) {
+                                          net.Send(now, ids[i], rto, rdata, rsize);
+                                      });
+                }
+            }
+        });
+        for (int i = 0; i < 4; ++i) {
+            nodes[i].Service(now, [&](uint64_t to, const void* data, int size) {
+                net.Send(now, ids[i], to, data, size);
+            });
+        }
+        CheckConsistentUsable(nodes, 4, ids.data());
+    }
+
+    for (int i = 0; i < 4; ++i) {
+        CHECK(nodes[i].stage() == Roster::Stage::Committed);
+        CHECK(nodes[i].total() == 8);
+        CHECK(nodes[i].locals() == 2);
+        CHECK(nodes[i].Guest(1) == 4 + i);
+        CHECK(nodes[i].GuestMask(ids[i]) == (1u << (4 + i)));
+    }
+}
+
+static void TestFiveLocalsRejectedAndClamped() {
+    auto ids = MakeIds(0x5600u);
+    Roster::Agreement host, client;
+    host.Reset(ids.data(), 2, 0, 0, 5, 901);
+    client.Reset(ids.data(), 2, 1, 0, 5, 902);
+
+    // Client claiming 5 locals on the wire is rejected.
+    auto bad_rep = MakeReport(1, 2, Roster::Stage::Pending, 5, 902, 0);
+    int replies = 0;
+    CHECK(!host.OnPacket(ids[1], &bad_rep, sizeof(bad_rep), 0,
+                         [&](uint64_t, const void*, int) { ++replies; }));
+    CHECK(replies == 0);
+    CHECK(!host.heard());
+
+    // Client Reset() clamped 5 down to kMaxLocals (4).
+    client.Service(0, [&](uint64_t, const void* data, int size) {
+        Roster::Packet p{};
+        std::memcpy(&p, data, static_cast<size_t>(size));
+        CHECK(p.counts[1] == Roster::kMaxLocals);
+        CHECK(host.OnPacket(ids[1], data, static_cast<size_t>(size), 0,
+                            [&](uint64_t, const void* rdata, int rsize) {
+                                CHECK(client.OnPacket(ids[0], rdata, static_cast<size_t>(rsize), 0,
+                                                      [&](uint64_t, const void*, int) {}));
+                            }));
+    });
+    for (uint64_t now : {uint64_t{200}, uint64_t{400}}) {
+        client.Service(now, [&](uint64_t, const void* data, int size) {
+            CHECK(host.OnPacket(ids[1], data, static_cast<size_t>(size), now,
+                                [&](uint64_t, const void* rdata, int rsize) {
+                                    CHECK(client.OnPacket(ids[0], rdata, static_cast<size_t>(rsize), now,
+                                                          [&](uint64_t, const void*, int) {}));
+                                }));
+        });
+    }
+    CHECK(host.stage() == Roster::Stage::Committed);
+    CHECK(host.total() == 8);
+    CHECK(host.locals() == Roster::kMaxLocals);
+    CHECK(client.locals() == Roster::kMaxLocals);
 }
 
 static void TestNeverReportsAndNoGuests() {
@@ -600,8 +678,8 @@ static void TestMalformedPackets() {
     bad_tbl.host_nonce = 0;
     CHECK(!client.OnPacket(ids[0], &bad_tbl, sizeof(bad_tbl), 0, noop));
     bad_tbl = good_tbl;
-    bad_tbl.counts[0] = 3;
-    bad_tbl.counts[1] = 2; // sum 5 > kMaxPlayers
+    bad_tbl.counts[0] = 5; // > kMaxLocals
+    bad_tbl.counts[1] = 4;
     CHECK(!client.OnPacket(ids[0], &bad_tbl, sizeof(bad_tbl), 0, noop));
     bad_tbl = good_tbl;
     bad_tbl.counts[0] = 0;
@@ -729,6 +807,8 @@ int main() {
     TestSettleWhileProposedInFlight();
     TestPreviousLoadPackets();
     TestCapAtFourAndHostNotZero();
+    TestEightPlayersOnFourMachines();
+    TestFiveLocalsRejectedAndClamped();
     TestNeverReportsAndNoGuests();
     TestMalformedPackets();
     TestReportLimitAndImmediateConfirm();
