@@ -444,6 +444,14 @@ const OffsetPatterns kHalo1Patterns[] = {
     {&OFFSET_HALO1_PV_COOP_PARTNER_SKIP, 0x1ba3a38, Data, {
         Rel("45 85 C9 75 ?? 40 38 35 ?? ?? ?? ?? 0F 84 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 40 38 70 0B", 0x8, 0xc, 0x0),
         Rel("C6 05 ?? ?? ?? ?? 00 48 8B 1D ?? ?? ?? ?? 48 85 DB 74 ?? 0F B6 05 ?? ?? ?? ?? 84 C0 75", 0x2, 0x7, -0x1)}},
+    {&OFFSET_HALO1_PV_COOP_SKIP_HELD, 0x2eae0c7, Data, {
+        Rel("88 05 ?? ?? ?? ?? 45 88 4A 38 80 3D ?? ?? ?? ?? 00 0F 95 C0 41 88 42 39", 0x2, 0x6, 0x0)}},
+    {&OFFSET_HALO1_PF_KEY_DOWN, 0xad9114, Code, {
+        At("45 32 C0 44 38 05 ?? ?? ?? ?? 75 ?? 0F BF D1 83 EA 68 74 ?? 83 EA 01", 0x0),
+        Rel("E8 ?? ?? ?? ?? BA 01 00 00 00 45 0F B6 F6 3A C2 44 0F 44 F2", 0x1, 0x5, 0x0)}},
+    {&OFFSET_HALO1_PF_PAD_STATE, 0xad94c0, Code, {
+        At("4C 63 C9 45 33 C0 83 E1 1F 49 8B C1 48 C1 F8 05", 0x0),
+        Rel("44 0F B7 D2 E8 ?? ?? ?? ?? 48 8B C8 41 0F B7 D2 48 83 C4 28", 0x5, 0x9, 0x0)}},
     {&OFFSET_HALO1_PV_COOP_QUIT, 0x2e3b824, Data, {
         Rel("8A 05 ?? ?? ?? ?? F6 D8 1B C9 83 E1 FB 83 C1 06 89 4C 24 60", 0x2, 0x6, 0x0),
         Rel("8A 05 ?? ?? ?? ?? 84 C0 75 ?? BB 01 00 00 00 32 CB E8 ?? ?? ?? ?? 0F B6 0D", 0x2, 0x6, 0x0)}},
@@ -546,4 +554,8 @@ const OffsetPatterns kHalo1Patterns[] = {
         Rel("44 0F B7 40 08 89 4C 24 30 F3 0F 10 4C 24 30 8B 08 E8 ?? ?? ?? ??", 0x12, 0x16, 0x0)}},
     {&OFFSET_HALO1_PF_SCRIPT_MAX_VITALITY, 0xc58478, Code, {
         At("83 F9 FF 74 67 F3 0F 11 54 24 18 F3 0F 11 4C 24 10", 0x0)}},
+    {&OFFSET_HALO1_PF_VEHICLE_TEST_SEAT_LIST, 0xb06c2c, Code, {
+        At("48 89 5C 24 10 48 89 6C 24 18 56 57 41 54 41 56 41 57 48 83 EC 30 45 33 E4", 0x0)}},
+    {&OFFSET_HALO1_PF_UNIT_HEALTH, 0xc58700, Code, {
+        At("48 83 EC 28 83 CA FF E8 ?? ?? ?? ?? F3 0F 10 05 ?? ?? ?? ?? 48 85 C0 74 ?? F6 80 C2 00 00 00 04 74 ?? 0F 57 C0 EB ?? F3 0F 10 80 9C 00 00 00", 0x0)}},
 };

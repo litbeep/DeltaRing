@@ -59,9 +59,18 @@ Missions 1, 2 and 3 with three machines: equal except for drawing, sound and per
      three PCs 2 of 2. Restarting before and after a change, and leaving, work. Offline mission 4 to 5 with 1, 2 and 4 players works.
      After a change 24 to 28 words of the "start" block differ between host and client. The same words differ with the whole mod off, and nothing else grew apart over 1500 ticks.
    - *Left:* all changes were made with `(game_won)` from the bench, a few seconds into a mission, not at a real end. Four machines not tested.
-6. **Two scripts wait for a second living player** - code. The end of The Silent Cartographer needs a player in both front seats of the Pelican, and `main_wave` in Cursed Halo's last level (zuh) starts the next wave only while `player1` is alive. The mod lets the others play on after a dropout, and the player count stays,
-   so whoever is left alone can't finish either one.
-7. **Only the first client's skip button counts** - code. The press travels in the engine's own input message (`0x56420`), which the mod sends from client 1 only. Machines 3 and 4, and second players, can't skip a cutscene; the host and client 1 can.
+6. **FIXED after the audit (2026-12-27), see *Fix* below: two scripts wait for a second living player** - bench. The end of The Silent Cartographer needs a player in both front seats of the Pelican, and `main_wave` in Cursed Halo's last level (zuh) starts the next wave only while `player1` is alive.
+   The mod lets the others play on after a dropout, and the player count stays, so somebody left alone couldn't finish either one. Two who are left could: `(players)` lists only those with a body.
+   - *Fix:* for the last player left after a dropout, either front seat counts as both, and the missing second player counts as alive on that one map (`halo1/dropout.cpp`, "When a machine drops out" in `ONLINE_COOP.md`).
+   - *Test:* two machines, client killed (last level with the old DLL: three machines, two killed). Old DLL: still waiting 70 s after the survivor sat down, and 45 s after the wave. New DLL: goes on within 2 s, The Silent Cartographer up to the next mission, the last level to its end (4 of 5 runs, for the fifth see *Left*).
+     Four machines, two killed: the last level ends for both that are left, seeds equal. Nobody gone: one player in the Pelican still waits, the last level ends as before.
+   - *Left:* in one of the five runs of the last level the survivor's game crashed in the NVIDIA driver while the finished mission closed (`nvwgf2umx.dll+0x700263`). Not seen again, cause unknown.
+7. **FIXED after the audit (2026-12-27), see *Fix* below: only the host's skip button worked** - bench. This audit first said that client 1's counts too. It hardly ever does: its press is in one message, and the next message clears it, mostly before the host looks (0 of 11 presses). Machines 3 and 4 and second players had no way at all.
+   - *Fix:* clients count the presses of all their players and send the count with their confirmations ("Skipping a cutscene" in `ONLINE_COOP.md`).
+   - *Test (real button presses, whole worlds equal after each skip):* three machines 5 of 5 presses each, four machines 2 of 2 for each client, two machines with two players each 3 of 3 for all four, with 160 ms round trip and 5 % loss 4 of 4 for both clients.
+   - *Plain two-player co-op* uses the engine's own message: the client now repeats the press for 0.1 s and the host keeps it for 0.1 s. Client before: 0 of 5. After: 5 of 5, with 160 ms round trip and 5 % loss 10 of 10, held for 1.2 s on that line 3 of 3, worlds equal.
+     Keeping it on the host alone worked on a clean line but 0 of 12 times on the bad one.
+   - *Left:* the space bar wasn't tested.
 8. **FIXED after the audit (2026-12-27), see *Fix* below: the reverse pistol turned everybody's view over** - bench for the script function, code for the weapon. While `player0` or `player1` holds it, `reverse_pistol_update` calls `player0_look_invert_pitch`, on every machine: all three copies had their look setting inverted, not just the holder's. Nothing happens when players 3 or 4 hold it.
    The function also saves the setting to the player's profile (code). If the mission ends or the game closes while someone holds the weapon, the setting stays (seen after a change of mission), and the next map takes it for the normal one. The worlds stay equal.
    - *Fix:* that script's call is dropped, so the setting is neither changed nor saved. Instead every machine turns the look over for those of its own players who have the weapon in hand (`halo1/reversepistol.cpp`, "The reverse pistol" in `ONLINE_COOP.md`).
@@ -103,7 +112,7 @@ Reread this list in the next audit.
 - Four machines (three were used, with up to four players), delay and loss during reloads, the real internet, different PCs.
 - **A host that loads much more slowly than a client:** the engine's matchmaking wait ends after 20 s (`0x65F70`), and that client lands in the menu. Seen once on 2026-12-27 on a busy PC: the host needed 32 s longer. Not fixed.
 - Joining late or rejoining after leaving, which isn't supported. A client dropping out while a checkpoint loads.
-- Skulls and other difficulties. The real skip button: the bench's controller didn't trigger it, so the host's skip marker was set by hand.
+- Skulls and other difficulties. For gap 1 the host's skip marker was set by hand; the real button is Y (gap 7).
 - One word of the "start" block (offset 22456, global `0x2EA8740`) differs between host and client in plain two-player co-op, always by the same amount, with equal seeds, with and without the fix of gap 1. Not identified.
 - Vehicle field +708 differs now and then between untouched copies (6 of 59 snapshots, seeds equal) and is equal again later. On characters the same field is the mouth moving with the voice, so probably the same here; not checked.
 
@@ -128,6 +137,8 @@ From `scratch\bench`, copies started with `bench.ps1 up -Count 3 -Gentle -Mods 2
 | `uv run --no-project --with numpy python nextrepair.py after=0.3` | the host goes on to the next mission while a client is being repaired (gap 3) |
 | `uv run --no-project --with numpy python gap89.py pistol n=4` | gives each player the reverse pistol in turn and shows whose look is inverted and what is saved (gap 8); `aim` pushes the sticks, `hold win` ends the mission while it is held |
 | `uv run --no-project --with numpy python gap89.py hazard volume=NAME at=0` | puts one of the map's volumes over a player and lets the map's script run (gap 9); `at=all wake=e7_c volume=pulse_1_trigger` is the first generator, `race` the lightning |
+| `uv run --no-project --with numpy python gap67.py wave drop=1` | kills copies and lets the last level (`mod=1 mission=17`) run to its end (gap 6); `pelican` in The Silent Cartographer (`mission=4`), then `pelican watch drop=1` and `pelican watch seat`. Prints where the map's script stands |
+| `uv run --no-project --with numpy python skipbtn.py who=0,0.1,1 times=3` | presses Y for each player during the opening cutscene (gap 7), `0.1` is the second player on copy 0 |
 | `uv run --no-project --with numpy python tagcmp.py` | compares the map's own data in memory, where the game keeps a few running values |
 | `uv run --no-project --with numpy python skip.py` | skipping an opening cutscene |
 | `uv run --no-project python trace.py 5 "engine checkpoint"` | every client's tick queue during a reload |

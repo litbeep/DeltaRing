@@ -59,6 +59,8 @@ swallows a button after an exit; "nobody was seated" at tick -1 only means the m
 
 **Reverse pistol and hazards:** `gap89.py`, see the end of `SYNC_AUDIT.md`.
 
+**The last player, and the skip button:** `gap67.py` and `skipbtn.py`, see there too. Y skips a cutscene. D-pad down on a copy opens the mod's spawn menu, which then takes all its input until B. Never run a map's `(wake SCRIPT)` twice: waking a script ends the `sleep_until` it stands in.
+
 **A slow upload:** `net.py up=2000 buffer=200` limits what a copy sends (kbit/s, and the ms its router holds before it drops packets); `net` shows `full` (lost that way) and `bytes`. `slowline.py up=5000,2000` does it for the host only and prints how long repairs take and who stands still.
 
 **Drifts and repairs:** `repair.py` makes copies drift (`cases=seed,erase,hostsave,clientsave,both,reload,restart`) and compares the whole worlds afterwards; `passes.py` finds the first field in which a repaired copy differs again; `edge.py`, `nextrepair.py` and `aim.py` test

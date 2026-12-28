@@ -59,6 +59,11 @@ It is lockstep: machines exchange only inputs ("ticks", 30 per second), and ever
 - **Clients (all of them):** get ticks fed into the engine's own queue before `0x56770`, at most 30 per frame. The queue's records have no room for players 2 and 3, so their actions wait in a list by tick index until `0x57100` takes that
   tick. The host's own tick messages hold two players only and are dropped (`0x554B0`, message id at `0x1B7AA68`).
 - **`0x56420`** keeps running on client 1, because the host's flow control and its wait at the start depend on it. Clients 2 and up skip it: `1 - 2` is not a valid peer.
+- **Skipping a cutscene:** only the host decides. In `0x56770`, on a frame with a new tick, it looks for its own first controller's Y or space (`0xAD94C0` byte +29, `0xAD9114` key 72), or for client 1's press in the byte `0x1BA3A38`, and queues state tick 14 if the cutscene can be skipped.
+  Client 1's message carries a press only once, and the next message clears the byte, mostly before the host looks (30 times a second). So every client counts the presses of all its players and sends the count (modulo 16) in the upper half of its confirmation's flags. The host sets the byte for up to 0.1 s
+  when the count changes, or when its own second player presses. For 0.5 s after a skip further presses are dropped, so that one press never skips two cutscenes.
+  Plain two-player co-op has no such channel, so there the engine's own message is helped along: the client repeats a press for 0.1 s (it clears `0x2EAE0C7`, the engine's "was already down"), because a message that is lost or overtaken by a newer one counts for nothing,
+  and the host keeps the byte for 0.1 s after a message that had it. The 0.5 s apply there too.
 - **Start:** a third machine finishes matchmaking about 4 s after the host has started and misses the script event `Request_StartGame`. The mod fires it there (`0x5DAE0` gives the id, `0x189120` fires it).
   Each client reports when its mission has loaded. Until all have, the host takes the engine's client-ready byte back every frame, so the engine's own wait (at most 20 s) covers every machine. Only at the first start of a load:
   after a restart or checkpoint a slower machine catches up instead.
@@ -144,6 +149,10 @@ With just two machines and one player each, the mod's channel isn't used and the
   it lets the body die instead, so that the game's own "everybody is dead" loads the checkpoint.
 - **A host that stood still** (loading, a hitch) doesn't blame the others: the time is added to their clocks, except for 1 s.
 - **Lost while the mission starts:** the engine's own wait of 20 s ends first, then the others play. The engine simulates one tick *before* that wait; a rule built on "the first tick" once switched the wait off for everybody.
+- **Scripts that wait for a second player.** `(players)` lists only those with a body, so two who are left still satisfy them; only somebody who is alone was stuck, in two places. `dropout.cpp` helps there, and only while everybody but one player is gone:
+  - The Silent Cartographer ends once both front seats of the Pelican are taken (`vehicle_test_seat_list`, `0xB06C2C`). For the last player either seat counts as both.
+  - Cursed Halo's last level (`zuh`, script `main_wave`) starts the next wave while `(player0)` and `(player1)` are alive. `(player1)` is nobody then, which the engine reports as health -1 (`0xC58700`); on that map it now counts as alive. Nothing else on that map asks for health.
+  `game_is_cooperative` stays true: the script may already stand in the wait when the other one drops out, and scripts that only run alone (the special moves) could start.
 - **Not covered:** the host dropping out ends the mission for all (nobody else has the ticks); leaving through the pause menu still ends it for all, as in the stock game; a machine whose own game has ended can't rejoin.
 
 ## Missions with 3-4 players (`src/mcc/module/entry/halo1/regroup.cpp`)

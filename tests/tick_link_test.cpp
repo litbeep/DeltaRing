@@ -1524,6 +1524,77 @@ static void TestGoneMaskRoundTrip() {
     CHECK(std::memcmp(&got2, &t2, sizeof(Link::Tick)) == 0);
 }
 
+static void TestSkipPress() {
+    constexpr uint64_t kClientId = 0x9102;
+    constexpr int kClient = 2;
+    constexpr int kCount = 3;
+
+    Link::Host host;
+    Link::Client client;
+    client.Reset(0x12340001u, 1);
+
+    // One press arrives once; ready flag stays unaffected.
+    std::vector<uint8_t> saved;
+    client.PressSkip();
+    client.Service(16, kClient, kCount, true, [&](const void* data, int size) {
+        const auto* raw = static_cast<const uint8_t*>(data);
+        saved.assign(raw, raw + size);
+        CHECK(host.OnAck(kClientId, data, static_cast<size_t>(size), kCount, 16));
+    });
+    // First packet establishes the peer, so a non-zero counter is only adopted.
+    CHECK(!host.TakeSkip());
+    CHECK(host.peer(kClient).ready);
+    CHECK(host.peer(kClient).skips == 1);
+
+    // A second press on the established peer arrives once.
+    client.PressSkip();
+    std::vector<uint8_t> second_pkt;
+    client.Service(32, kClient, kCount, true, [&](const void* data, int size) {
+        const auto* raw = static_cast<const uint8_t*>(data);
+        second_pkt.assign(raw, raw + size);
+        CHECK(host.OnAck(kClientId, data, static_cast<size_t>(size), kCount, 32));
+    });
+    CHECK(host.TakeSkip());
+    CHECK(!host.TakeSkip());
+    CHECK(host.peer(kClient).ready);
+    CHECK(host.peer(kClient).skips == 2);
+
+    // Repeated acks with the same counter don't count again.
+    client.Service(200, kClient, kCount, false, [&](const void* data, int size) {
+        CHECK(host.OnAck(kClientId, data, static_cast<size_t>(size), kCount, 200));
+    });
+    CHECK(!host.TakeSkip());
+    CHECK(!host.peer(kClient).ready);
+
+    // An overtaken (older seq) ack doesn't count.
+    CHECK(host.OnAck(kClientId, saved.data(), saved.size(), kCount, 210));
+    CHECK(!host.TakeSkip());
+    CHECK(host.peer(kClient).skips == 2);
+    CHECK(!host.peer(kClient).ready);
+
+    // Counter wraps after 16 presses (from 2 through 15, 0, 1).
+    for (int i = 0; i < 16; ++i) {
+        client.PressSkip();
+        uint64_t now = static_cast<uint64_t>(300 + i * 20);
+        client.Service(now, kClient, kCount, true, [&](const void* data, int size) {
+            CHECK(host.OnAck(kClientId, data, static_cast<size_t>(size), kCount, now));
+        });
+        CHECK(host.TakeSkip());
+        CHECK(!host.TakeSkip());
+    }
+    CHECK(host.peer(kClient).skips == 2);
+
+    // A new nonce with a non-zero counter only adopts it.
+    client.Reset(0x12340002u, 1);
+    client.PressSkip();
+    client.Service(700, kClient, kCount, false, [&](const void* data, int size) {
+        CHECK(host.OnAck(kClientId, data, static_cast<size_t>(size), kCount, 700));
+    });
+    CHECK(!host.TakeSkip());
+    CHECK(host.peer(kClient).skips == 1);
+    CHECK(!host.peer(kClient).ready);
+}
+
 int main() {
     TestLossyLateJoin();
     TestNoLossCatchUpSpeed(10, 30, 5000);
@@ -1549,6 +1620,7 @@ int main() {
     TestQuietAndRest();
     TestShouldWaitStopsAtWaitSilentMs();
     TestGoneMaskRoundTrip();
+    TestSkipPress();
     std::printf("tick link: all checks passed\n");
     return 0;
 }

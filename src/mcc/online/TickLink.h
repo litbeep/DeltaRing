@@ -15,6 +15,7 @@ namespace MCC::Online::TickLink {
     constexpr uint8_t kKindAck = 1;
     constexpr uint8_t kKindTicks = 2;
     constexpr uint8_t kAckReady = 1;
+    constexpr int kSkipShift = 4; // the ack's flags from this bit on: how often "skip cutscene" was pressed, modulo 16
     constexpr uint8_t kTicksStarted = 1;
     constexpr uint8_t kTicksLeaving = 2;
     constexpr int kMaxPacket = 1196;
@@ -114,6 +115,7 @@ namespace MCC::Online::TickLink {
             bool connected = false;
             bool has_sent = false;
             bool ready = false;
+            uint8_t skips = 0;
             int backlog = 0;
             bool follows = false;
             bool waiting = false;
@@ -131,6 +133,14 @@ namespace MCC::Online::TickLink {
             for (ActionSlot& slot : actions_)
                 slot = ActionSlot{};
             repairing_ = 0;
+            skip_ = false;
+        }
+
+        // Whether a client pressed "skip cutscene" since the last call.
+        bool TakeSkip() {
+            bool was = skip_;
+            skip_ = false;
+            return was;
         }
 
         // Clients that stand still because they are fetching the host's world: a bit per client, set every frame.
@@ -246,6 +256,7 @@ namespace MCC::Online::TickLink {
                 p.has_sent = false;
                 p.connected = true;
                 p.ready = (ack.flags & kAckReady) != 0;
+                p.skips = static_cast<uint8_t>((ack.flags >> kSkipShift) & 0x0F);
                 p.backlog = ack.backlog;
                 p.follows = false;
                 p.waiting = false;
@@ -264,6 +275,11 @@ namespace MCC::Online::TickLink {
             if (static_cast<int32_t>(ack.seq - p.seq) > 0) {
                 p.seq = ack.seq;
                 p.ready = (ack.flags & kAckReady) != 0;
+                uint8_t skips = static_cast<uint8_t>((ack.flags >> kSkipShift) & 0x0F);
+                if (skips != p.skips) {
+                    p.skips = skips;
+                    skip_ = true;
+                }
                 p.backlog = ack.backlog;
                 ApplyActions(ack.client, list, ack.inputs);
             }
@@ -462,6 +478,7 @@ namespace MCC::Online::TickLink {
         Peer peers_[kMaxClients]{};
         ActionSlot actions_[kMaxPlayers]{};
         uint32_t repairing_ = 0;
+        bool skip_ = false;
     };
 
     class Client {
@@ -482,6 +499,12 @@ namespace MCC::Online::TickLink {
             has_sent_ = false;
             dirty_ = false;
             action_dirty_ = false;
+            skips_ = 0;
+        }
+
+        void PressSkip() {
+            skips_ = static_cast<uint8_t>((skips_ + 1) & 0x0F);
+            action_dirty_ = true;
         }
 
         void SetAction(int player, const void* action) {
@@ -569,7 +592,7 @@ namespace MCC::Online::TickLink {
             ack.next = next_;
             ack.seq = ++seq_;
             ack.inputs = input_count;
-            ack.flags = ready ? kAckReady : 0;
+            ack.flags = static_cast<uint8_t>((ready ? kAckReady : 0) | (skips_ << kSkipShift));
             ack.backlog = static_cast<uint16_t>((std::min)(queue_.size(), size_t{65535}));
             std::memcpy(buf, &ack, sizeof(ack));
             send(buf, static_cast<int>(sizeof(Ack) + static_cast<size_t>(input_count) * sizeof(Input)));
@@ -607,5 +630,6 @@ namespace MCC::Online::TickLink {
         bool has_sent_ = false;
         bool dirty_ = false;
         bool action_dirty_ = false;
+        uint8_t skips_ = 0;
     };
 }

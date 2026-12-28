@@ -173,6 +173,9 @@ DefOffset(OFFSET_HALO1_PV_COOP_READY, 0x2B2101B) // byte: host: client 1 has loa
 DefOffset(OFFSET_HALO1_PV_COOP_FLOW, 0x2E3B468) // byte: 0 = the host runs no ticks this frame, because client 1 is too far behind
 DefOffset(OFFSET_HALO1_PV_COOP_SENT, 0x2E3B45C) // byte: the function that sets it ran in this frame
 DefOffset(OFFSET_HALO1_PV_COOP_PARTNER_SKIP, 0x1BA3A38) // byte: host: client 1 pressed "skip cutscene" in its last message
+DefOffset(OFFSET_HALO1_PV_COOP_SKIP_HELD, 0x2EAE0C7) // byte: client: "skip cutscene" was down when the last message was made; only a new press is sent
+DefOffset(OFFSET_HALO1_PF_KEY_DOWN, 0xAD9114) // char (short key) - 72 is space
+DefOffset(OFFSET_HALO1_PF_PAD_STATE, 0xAD94C0) // char* (int pad) - Y is at +29
 DefOffset(OFFSET_HALO1_PV_COOP_QUIT, 0x2E3B824) // byte: leave the mission (set by the pause menu and by the partner's quit event)
 DefOffset(OFFSET_HALO1_PV_COOP_QUIT_EVENT, 0x1B7AA5C) // byte: 1 = leaving through the above tells the other machines, which then leave too
 DefOffset(OFFSET_HALO1_PV_SAVE_HEADER, 0x2B259D8) // char**: header of the game state every save copies; int16 player count at +292, a save is only valid while it equals the live one (0xACDDC4)
@@ -214,3 +217,7 @@ DefOffset(OFFSET_HALO1_PF_OBJECT_LIST_NEXT, 0xBFC2B8) // int (int64 unused, int*
 DefOffset(OFFSET_HALO1_PF_SCRIPT_DAMAGE_OBJECT, 0xC58310) // int64 (int effect, int object)
 DefOffset(OFFSET_HALO1_PF_SCRIPT_SET_SCALE, 0xB3BF34) // void (int object, float scale, short ticks)
 DefOffset(OFFSET_HALO1_PF_SCRIPT_MAX_VITALITY, 0xC58478) // int64 (int unit, float health, float shield)
+
+// Scripts waiting for a lost player (halo1/dropout.cpp)
+DefOffset(OFFSET_HALO1_PF_VEHICLE_TEST_SEAT_LIST, 0xB06C2C) // char (int vehicle, const char* seat, int list)
+DefOffset(OFFSET_HALO1_PF_UNIT_HEALTH, 0xC58700) // float (int unit) - -1 when unit is none

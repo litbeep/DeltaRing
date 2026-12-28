@@ -44,6 +44,9 @@ namespace Halo1::Entry::Online {
                  OFFSET_HALO1_PV_COOP_QUIT_EVENT,
                  OFFSET_HALO1_PV_COOP_SENT,
                  OFFSET_HALO1_PV_COOP_PARTNER_SKIP,
+                 OFFSET_HALO1_PV_COOP_SKIP_HELD,
+                 OFFSET_HALO1_PF_KEY_DOWN,
+                 OFFSET_HALO1_PF_PAD_STATE,
                  OFFSET_HALO1_PV_PLAYER_COUNT,
                  OFFSET_HALO1_PV_SAVE_HEADER,
                  OFFSET_HALO1_PV_GAME_TIME,
@@ -71,6 +74,8 @@ namespace Halo1::Entry::Online {
         constexpr uint64_t kSilenceWarnMs = 5000;
         constexpr uint64_t kHostGoneMs = 20000; // the engine's own limit for a silent machine is about 14 s
         constexpr uint64_t kCallMs = 30000;
+        constexpr uint64_t kSkipMs = 100;
+        constexpr uint64_t kSkipBlockMs = 500;
         constexpr uint64_t kStartDelayMs = 1000;
         constexpr uint64_t kStartTimeoutMs = 20000; // the engine's own limit for client 1
         constexpr int kTicksBeforeWait = 5;
@@ -101,6 +106,8 @@ namespace Halo1::Entry::Online {
         std::atomic<bool> s_takeover{false};
         std::atomic<uint32_t> s_gone_now{0};  // decided by the host's pump
         std::atomic<uint32_t> s_tick_gone{0}; // for the tick being simulated
+        std::atomic<uint64_t> s_skip_until{0}; // host: somebody pressed "skip cutscene", offered to the engine until then
+        std::atomic<uint64_t> s_skip_block{0}; // host: just skipped; the same press may still arrive on the other way
 
         // Published roster table, read lock-free from several threads.
         std::atomic<int> s_roster_total{0};
@@ -170,6 +177,7 @@ namespace Halo1::Entry::Online {
         bool s_logged_first_recv = false;
         bool s_logged_first_ack[TickLink::kMaxClients]{};
         bool s_logged_first_input[TickLink::kMaxPlayers]{};
+        bool s_skip_held[Roster::kMaxPlayers]{};
         bool s_logged_caught_up = false;
         bool s_logged_index_mismatch = false;
         bool s_logged_partner_warn = false;
@@ -218,6 +226,13 @@ namespace Halo1::Entry::Online {
 
         bool HasLocalGuests() {
             return LocalGuest(1) >= 0;
+        }
+
+        bool SkipDown(uintptr_t base, int slot) {
+            if (slot == 0 && ((char (*)(short))(base + OFFSET_HALO1_PF_KEY_DOWN))(72) != 0)
+                return true;
+            char* pad = ((char* (*)(int))(base + OFFSET_HALO1_PF_PAD_STATE))(slot);
+            return pad != nullptr && pad[29] != 0;
         }
 
         int LocalPlayerCount() {
@@ -357,6 +372,10 @@ namespace Halo1::Entry::Online {
                 b = false;
             for (bool& b : s_logged_first_input)
                 b = false;
+            for (bool& b : s_skip_held)
+                b = false;
+            s_skip_until.store(0, std::memory_order_release);
+            s_skip_block.store(0, std::memory_order_release);
             s_logged_caught_up = false;
             s_logged_index_mismatch = false;
             s_logged_partner_warn = false;
@@ -406,6 +425,44 @@ namespace Halo1::Entry::Online {
             if (!peers || local < 0)
                 return -1;
             return pre_read<int32_t>(peers + 280ull * static_cast<size_t>(local) + 8, -1);
+        }
+
+        // Plain two-player co-op, which runs on the engine's own channel.
+        bool PlainMachine(uintptr_t base, int id) {
+            return Players(base) == 0 && Machines(base) == 2 && ClientId(base) == id;
+        }
+
+        // Shows the engine a kept press as client 1's while it decides about this frame.
+        class SkipOffer {
+        public:
+            explicit SkipOffer(uintptr_t base) {
+                if (!base || GetTickCount64() >= s_skip_until.load(std::memory_order_acquire))
+                    return;
+                auto* skip = reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_PARTNER_SKIP);
+                if (*skip == 0) {
+                    *skip = 1;
+                    m_skip = skip;
+                }
+            }
+            ~SkipOffer() {
+                if (m_skip)
+                    *m_skip = 0;
+            }
+            SkipOffer(const SkipOffer&) = delete;
+            SkipOffer& operator=(const SkipOffer&) = delete;
+
+        private:
+            uint8_t* m_skip = nullptr;
+        };
+
+        void SkipQueued(const void* record) {
+            TickLink::Tick tick{};
+            std::memcpy(&tick, record, TickLink::kRecordSize);
+            if (tick.state != 14)
+                return;
+            s_skip_block.store(GetTickCount64() + kSkipBlockMs, std::memory_order_release);
+            if (s_skip_until.exchange(0, std::memory_order_acq_rel) != 0)
+                LOG_INFO("[CT] cutscene skipped");
         }
 
         std::string FormatPos(uintptr_t base, unsigned player_index) {
@@ -485,11 +542,13 @@ namespace Halo1::Entry::Online {
             }
         }
         uintptr_t ret = ((tick_append_t)entry_tick_append.m_pOriginal)(array, pass);
-        if (!Active())
-            return ret;
-
         if (!base || !pass || array != base + OFFSET_HALO1_PV_COOP_HOST_QUEUE)
             return ret;
+        if (!Active()) {
+            if (PlainMachine(base, 0))
+                SkipQueued(pass);
+            return ret;
+        }
         if (ClientId(base) != 0)
             return ret;
 
@@ -524,6 +583,7 @@ namespace Halo1::Entry::Online {
             LOG_INFO("[CT] first tick pushed index={} seed={:#x}", tick.index, tick.seed);
         if (log_start)
             LOG_INFO("[CT] start: without everybody, the engine has stopped waiting");
+        SkipQueued(pass);
         if (!ok)
             LOG_INFO("[CT] host tick index jump; restarted at index={}", tick.index);
         return ret;
@@ -543,8 +603,10 @@ namespace Halo1::Entry::Online {
     Halo1Entry(entry_coop_frame, OFFSET_HALO1_PF_COOP_FRAME, char, coop_frame, uintptr_t a1, uintptr_t a2, uintptr_t a3) {
         uintptr_t base = ModuleBase();
         int players = Players(base);
-        if (players == 0)
+        if (players == 0) {
+            SkipOffer offer(PlainMachine(base, 0) ? base : 0);
             return ((coop_frame_t)entry_coop_frame.m_pOriginal)(a1, a2, a3);
+        }
 
         auto append_orig = (tick_append_t)entry_tick_append.m_pOriginal;
         int id = base ? ClientId(base) : -1;
@@ -556,9 +618,23 @@ namespace Halo1::Entry::Online {
             int host_end = 0;
             uint32_t nonce = 0;
             uint64_t paused_ms = 0;
+            uint32_t skip_pressed = 0;
+            bool skip_now[Roster::kMaxPlayers]{};
+            for (int slot = 1; slot < Roster::kMaxPlayers; ++slot) {
+                if (LocalGuest(slot) >= 0)
+                    skip_now[slot] = SkipDown(base, slot);
+            }
             {
                 std::lock_guard<std::mutex> lock(s_mutex);
                 SyncGenerationLocked(base);
+                for (int slot = 1; slot < Roster::kMaxPlayers; ++slot) {
+                    if (skip_now[slot] && !s_skip_held[slot])
+                        skip_pressed |= 1u << slot;
+                    s_skip_held[slot] = skip_now[slot];
+                }
+                // The engine reads slot 0 itself.
+                if ((s_host_link.TakeSkip() || skip_pressed != 0) && now >= s_skip_block.load(std::memory_order_acquire))
+                    s_skip_until.store(now + kSkipMs, std::memory_order_release);
                 uint32_t repairing = Repair::Clients(s_host_now);
                 s_host_link.SetRepairing(repairing);
                 // The engine waits for its partner, client 1, by itself. Taken over as when that machine is lost.
@@ -584,9 +660,17 @@ namespace Halo1::Entry::Online {
             if (start_done)
                 Repair::HostFrame(base, nonce, host_end);
 
+            for (int slot = 1; slot < Roster::kMaxPlayers; ++slot) {
+                if (skip_pressed & (1u << slot))
+                    LOG_INFO("[CT] skip pressed (slot {})", slot);
+            }
             auto* ready_ptr = reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_READY);
             uint8_t ready_before = *ready_ptr;
-            char ret = ((coop_frame_t)entry_coop_frame.m_pOriginal)(a1, a2, a3);
+            char ret = 0;
+            {
+                SkipOffer offer(base);
+                ret = ((coop_frame_t)entry_coop_frame.m_pOriginal)(a1, a2, a3);
+            }
             uint8_t ready_after = *ready_ptr;
 
             // The engine only waits for client 1. Taking its byte back makes it wait for the others too; it sets it again next frame.
@@ -633,14 +717,32 @@ namespace Halo1::Entry::Online {
             if (id >= 2)
                 *reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_SEND_SKIN) = 0;
 
+            // Client 1 too: the engine's own message has its press only once, and the next message mostly clears it unseen.
+            bool skip_now[Roster::kMaxPlayers]{};
+            for (int slot = 0; slot < Roster::kMaxPlayers; ++slot) {
+                if (slot == 0 || LocalGuest(slot) >= 0)
+                    skip_now[slot] = SkipDown(base, slot);
+            }
+            uint32_t skip_pressed = 0;
             uint32_t nonce = 0;
             bool repair_ready = false;
             {
                 std::lock_guard<std::mutex> lock(s_mutex);
                 SyncGenerationLocked(base);
+                for (int slot = 0; slot < Roster::kMaxPlayers; ++slot) {
+                    if (skip_now[slot] && !s_skip_held[slot])
+                        skip_pressed |= 1u << slot;
+                    s_skip_held[slot] = skip_now[slot];
+                }
+                if (skip_pressed != 0)
+                    s_client_link.PressSkip();
                 nonce = s_nonce;
                 repair_ready = (*reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_READY) != 0) &&
                                s_client_link.started() && s_roster.Usable();
+            }
+            for (int slot = 0; slot < Roster::kMaxPlayers; ++slot) {
+                if (skip_pressed & (1u << slot))
+                    LOG_INFO("[CT] skip pressed (slot {})", slot);
             }
             if (Repair::ClientFrame(base, id, nonce, repair_ready))
                 return ((coop_frame_t)entry_coop_frame.m_pOriginal)(a1, a2, a3);
@@ -748,6 +850,19 @@ namespace Halo1::Entry::Online {
 
     Halo1Entry(entry_coop_send_input, OFFSET_HALO1_PF_COOP_SEND_INPUT, void, coop_send_input) {
         if (!Active()) {
+            uintptr_t base = ModuleBase();
+            if (PlainMachine(base, 1)) {
+                // The engine puts a press into one message only, and one that is lost or overtaken counts for nothing.
+                static bool s_down = false;
+                static uint64_t s_repeat_until = 0;
+                uint64_t now = GetTickCount64();
+                bool down = SkipDown(base, 0);
+                if (down && !s_down)
+                    s_repeat_until = now + kSkipMs;
+                s_down = down;
+                if (down && now < s_repeat_until)
+                    *reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_SKIP_HELD) = 0;
+            }
             ((coop_send_input_t)entry_coop_send_input.m_pOriginal)();
             return;
         }
@@ -782,6 +897,20 @@ namespace Halo1::Entry::Online {
             if (base && message == *reinterpret_cast<int*>(base + OFFSET_HALO1_PV_COOP_TICK_MESSAGE) &&
                 ClientId(base) >= 1)
                 return;
+        } else if (uintptr_t base = ModuleBase(); PlainMachine(base, 0)) {
+            // The next message mostly clears the client's press before the engine looks, so it is kept for a moment.
+            auto* skip = reinterpret_cast<uint8_t*>(base + OFFSET_HALO1_PV_COOP_PARTNER_SKIP);
+            auto* number = reinterpret_cast<const int*>(skip - 8);
+            int before = *number;
+            ((coop_message_t)entry_coop_message.m_pOriginal)(self, a2, message, a4, a5);
+            uint64_t now = GetTickCount64();
+            if (*number != before && *skip != 0) {
+                if (now < s_skip_block.load(std::memory_order_acquire))
+                    *skip = 0; // the same press again
+                else if (s_skip_until.exchange(now + kSkipMs, std::memory_order_acq_rel) <= now)
+                    LOG_INFO("[CT] skip pressed by the other player");
+            }
+            return;
         }
         ((coop_message_t)entry_coop_message.m_pOriginal)(self, a2, message, a4, a5);
     }
