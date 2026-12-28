@@ -34,9 +34,11 @@ Setup isn't signed with a Windows certificate, so SmartScreen warns about an unk
 
 ## One-time preparation
 
+Done on 2026-12-27; kept here in case it has to be repeated.
+
 1. On GitHub, Settings > Environments > New environment `release`: required reviewer (yourself), deployment tags limited to `v*`.
 2. `pwsh tools/release/new_key.ps1 -Backup D:\somewhere\deltaring_signing_key.txt`: makes the key, puts the private half into that environment and the backup, and the public half into `PublicKey.h`.
-3. Commit `PublicKey.h`. Until then it is all zeros, and the loader and Setup refuse every release.
+3. Commit `PublicKey.h`. With all zeros there the loader and Setup refuse every release.
 
 A lost key can be restored from the backup. A new key (lost for good, or stolen) locks out every installed copy: everybody has to download and run the new Setup once.
 

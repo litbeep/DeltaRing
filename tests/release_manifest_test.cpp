@@ -44,8 +44,13 @@ int main() {
     CHECK(FindFile(m, "WTSAPI32.dll") == &m.loader);
     CHECK(FindFile(m, "other.dll") == nullptr);
 
-    // Production key array (all zeros) must reject a manifest signed with the test key.
-    CHECK(IsZeroKey(kProductionPublicKey));
+    // An all-zero key accepts nothing.
+    const uint8_t zero_key[kPublicKeySize]{};
+    CHECK(IsZeroKey(zero_key));
+    CHECK(ParseAndVerifyManifest(good, m, zero_key) == ManifestError::BadSignature);
+
+    // The release key is set, and rejects a manifest signed with the test key.
+    CHECK(!IsZeroKey(kProductionPublicKey));
     CHECK(ParseAndVerifyManifest(good, m, kProductionPublicKey) == ManifestError::BadSignature);
 
     // Tampered payload fails signature verification.
