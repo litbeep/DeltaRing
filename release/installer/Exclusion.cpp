@@ -709,8 +709,8 @@ namespace DeltaRing::Setup {
             L"Windows Security sometimes flags and removes DeltaRing files.\n\n"
             L"If you add an exclusion, only these two exact files will be excluded "
             L"(downloads stay scanned):\n"
-            L"  • " + targets[0] + L"\n"
-            L"  • " + targets[1] + L"\n\n"
+            L"  \u2022 " + targets[0] + L"\n"
+            L"  \u2022 " + targets[1] + L"\n\n"
             L"Windows Security will no longer scan those two files. Because Steam's folder is writable, "
             L"programs running under your account could replace files there. "
             L"Adding an exclusion will ask Windows for administrator rights.";
