@@ -69,9 +69,11 @@ COVER_BEFORE = {
     "OFFSET_HALO1_SABER_VIEW_OVERLAY_RECT": 0x32,
 }
 
-# Offsets with no binary here to pattern from.
+# Offsets with no binary here to pattern from, or whose callers must not turn them on in another build.
 SKIP = {
     r"OFFSET_MCC_WS_\w+": "Windows Store build",
+    "OFFSET_MCC_PF_WEBSOCKET_CLOSE": "MCC object layout checked in this build only",
+    "OFFSET_MCC_PF_WEBSOCKET_CLOSE_TLS": "MCC object layout checked in this build only",
 }
 
 IMAGE_SCN_MEM_EXECUTE = 0x20000000

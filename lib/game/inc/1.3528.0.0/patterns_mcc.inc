@@ -143,6 +143,8 @@ const OffsetPatterns kMccPatterns[] = {
     {&OFFSET_MCC_PF_UI_TEXTURE_UPLOAD, 0x661504, Code, {
         At("48 8B C4 55 41 54 41 55 41 56 41 57 48 8D A8 E8 FE FF FF 48 81 EC F0 01 00 00 48 C7 45 F0 FE FF FF FF", 0x0),
         Rel("E8 ?? ?? ?? ?? 84 C0 75 ?? 48 8B 03 B2 01 48 8B CB FF 50 58 83 7B 38 03", 0x1, 0x5, 0x0)}},
+    {&OFFSET_MCC_PF_WEBSOCKET_CLOSE, 0x2673590, Code, {}}, // MCC object layout checked in this build only: known build only
+    {&OFFSET_MCC_PF_WEBSOCKET_CLOSE_TLS, 0x2673860, Code, {}}, // MCC object layout checked in this build only: known build only
     {&OFFSET_MCC_WS_PF_MODULELOAD, 0x1dfd5c, Code, {}}, // Windows Store build: known build only
     {&OFFSET_MCC_WS_PF_MODULEUNLOAD, 0x1e00c0, Code, {}}, // Windows Store build: known build only
     {&OFFSET_MCC_WS_PF_DELTA_TIME, 0x585cbc, Code, {}}, // Windows Store build: known build only

@@ -6,6 +6,7 @@
 #include "CGameGlobal.h"
 
 #include "mcc/MenuRenderLock.h"
+#include "mcc/WebsocketRace.h"
 #include "mcc/module/Module.h"
 #include "mcc/network/Network.h"
 #include "mcc/online/GuestRows.h"
@@ -88,6 +89,7 @@ namespace MCC {
         LOG_DEBUG("MCC: initialized Splitscreen");
 
         MenuRenderLock::Initialize();
+        WebsocketRace::Initialize();
         Online::Initialize();
         Online::WorkshopContent::Initialize();
         Online::ResumeMenu::Initialize();

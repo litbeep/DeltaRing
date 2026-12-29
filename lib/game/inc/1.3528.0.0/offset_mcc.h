@@ -50,6 +50,8 @@ DefOffset(OFFSET_MCC_PF_UI_TEXTURE_ADD_DEPTH, 0x660F40) // same for a depth text
 DefOffset(OFFSET_MCC_PF_UI_TEXTURE_SERVICE, 0x660B50) // same: works off the waiting textures
 DefOffset(OFFSET_MCC_PF_UI_TEXTURE_INIT, 0x6FDE60) // creates one texture
 DefOffset(OFFSET_MCC_PF_UI_TEXTURE_UPLOAD, 0x661504) // fills one texture
+DefOffset(OFFSET_MCC_PF_WEBSOCKET_CLOSE, 0x2673590) // libHttpClient shutdown callback, plain; mcc/WebsocketRace.cpp has these two
+DefOffset(OFFSET_MCC_PF_WEBSOCKET_CLOSE_TLS, 0x2673860) // same, TLS (rta.xboxlive.com uses wss)
 
 DefOffset(OFFSET_MCC_WS_PF_MODULELOAD, 0x1DFD5C) /*0x42F168*/
 DefOffset(OFFSET_MCC_WS_PF_MODULEUNLOAD, 0x1E00C0) /*0x42F4CC*/

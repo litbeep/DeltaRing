@@ -97,6 +97,12 @@ It still needs files from `C:\NucleusCoop` (Steam emulator, identity stub) and `
 - `up` retries a copy that crashes while starting (seen three times: probably an MCC timing bug near exe+0xA283C0).
 - A copy now and then ends by itself some seconds after a log line with `ucrtbase.dll+0x2FB25`: MCC's own reader of web reply headers (exe+0x266C570) runs past the end of the text. No mod function is involved; start the copies again.
 
+## The menu crash (`ucrtbase.dll+0xA527E`, 0xC0000409)
+MCC keeps connecting to `wss://rta.xboxlive.com/connect` in the menu, with its built-in libHttpClient. That starts a thread for the connection (`exe+0x26701C0`) and stores it in the
+websocket object a few microseconds later. If the connection fails in between, the cleanup (`0x2673860`) sees no thread to wait for, and destroying the object (`0x26748A0`) ends the game with
+`terminate()`. The bench is prone to it because it blocks the internet, so every attempt fails about 0.5 ms after the thread starts. The mod didn't cause it: a build from before the lobby lists does it too.
+`src/mcc/WebsocketRace.cpp` makes the cleanup wait until the thread is stored, on MCC 1.3528.0.0 only.
+
 ## The startup crash this uncovered
 47 of the 50 crash reports in the real `LocalLow\MCC\Saved\Crashes` (Sept 4-12) are one bug in the mod: MinHook lists all threads for every hook, that
 Windows call goes through `NtMapViewOfSection`, and MCC's `chrome_elf.dll` redirects it a moment before the redirect works. `src/hook/ThreadSnapshot.cpp`
