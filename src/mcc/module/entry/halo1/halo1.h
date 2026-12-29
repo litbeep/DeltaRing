@@ -35,6 +35,7 @@ namespace Halo1::Entry {
     namespace HotJoin {
         bool Available();
         void Start(bool on); // as a mission starts (graphics.cpp): whether it's a hot-join one (hotjoin.cpp)
+        int Participants(__int64 module);
     }
 
     namespace NextMission {
@@ -82,6 +83,7 @@ namespace Halo1::Entry {
         };
 
         int Records(__int64 module);
+        bool Exists(__int64 module, int index);
         int Unit(__int64 module, int index);
         int Vehicle(__int64 module, int unit);
         Point Origin(__int64 module, int object);
@@ -95,6 +97,7 @@ namespace Halo1::Entry {
 
         // A spot (point, facing) beside a teammate for a player who finds the starting places taken (start -1) or deserted.
         bool StartSpot(__int64 module, int player, int participants, short start, float spot[4]);
+        bool Bring(__int64 module, int unit, const int* beside, int count, short volume);
         void Settle(__int64 module, int player); // once that player has a body
         void Update(__int64 module);             // each tick
         void Walk(__int64 module);               // each tick, once the players' input is in
@@ -116,6 +119,18 @@ namespace Halo1::Entry {
         void Before(__int64 module);
         void After(__int64 module);
         bool Holds(int player);
+    }
+
+    namespace Crowd { // script lists, respawns, checkpoints and wait-for-everyone gates with 3-16 players (crowd.cpp)
+        namespace Lists {
+            void Update(); // each tick, before the original players_update
+        }
+        namespace Respawn {
+            void Beside(__int64 module, int* other, void** where); // from hotjoin.cpp's move_beside
+        }
+        namespace Gate {
+            char Test(__int64 module, short volume, int list, char everybody); // from hazards.cpp's objects_in_trigger
+        }
     }
 
     namespace Repair { // replaces a drifted client's world with the host's (repair.cpp)

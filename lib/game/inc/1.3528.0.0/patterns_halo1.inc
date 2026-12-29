@@ -570,6 +570,32 @@ const OffsetPatterns kHalo1Patterns[] = {
     {&OFFSET_HALO1_PF_OBJECT_LIST_NEXT, 0xbfc2b8, Code, {
         At("48 8B 0D ?? ?? ?? ?? 83 C8 FF 39 02 74 ?? 0F B7 02 4C 8D 04 40", 0x0),
         Rel("48 03 C8 42 8B 44 81 08 89 02 E8 ?? ?? ?? ?? 48 83 C4 28 C3", 0xb, 0xf, 0x0)}},
+    {&OFFSET_HALO1_PF_PLAYERS_LIST, 0xc56f98, Code, {
+        At("48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 E8 ?? ?? ?? ?? 8B D8", 0x0)}},
+    {&OFFSET_HALO1_PV_OBJECT_LISTS, 0x2a06dd8, Data, {
+        Rel("48 8B 0D ?? ?? ?? ?? 48 63 51 34 48 03 D1 66 42 FF 44 82 04", 0x3, 0x7, 0x0),
+        Rel("48 8B 0D ?? ?? ?? ?? 48 63 51 34 48 03 D1 66 46 01 4C 82 04", 0x3, 0x7, 0x0)}},
+    {&OFFSET_HALO1_PF_COOP_RESPAWN, 0xad03c0, Code, {
+        At("48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 54 41 55 41 56 41 57 48 83 EC 30 48 8B 1D ?? ?? ?? ?? 45 33 ED", 0x0),
+        Rel("E8 ?? ?? ?? ?? 84 C0 74 ?? 88 1D ?? ?? ?? ?? 66 89 1D ?? ?? 05 02 48 83 C4 20 5B", 0x1, 0x5, 0x0)}},
+    {&OFFSET_HALO1_PV_RESPAWN_GLOBALS, 0x1c403b8, Data, {
+        Rel("48 8B 1D ?? ?? ?? ?? 45 33 ED 41 B7 08 41 8A F5 40 8A 7B 7E", 0x3, 0x7, 0x0),
+        Rel("48 83 EC 20 48 8B 1D ?? ?? ?? ?? B2 01 48 8D 8B C8 00 00 00", 0x7, 0xb, 0x0)}},
+    {&OFFSET_HALO1_PF_ENEMIES_ATTACKING, 0xbcf01c, Code, {
+        At("4C 8B DC 49 89 5B 08 49 89 6B 10 49 89 73 18 57 41 54 41 55 41 56 41 57 48 83 EC 30 48 8B 05", 0x0),
+        Rel("33 C9 E8 ?? ?? ?? ?? 84 C0 75 ?? B0 01 EB ?? 32 C0 48 83 C4 28 C3", 0x3, 0x7, 0x0)}},
+    {&OFFSET_HALO1_PV_PROPS, 0x2a8da28, Data, {
+        Rel("48 8B 05 ?? ?? ?? ?? 48 8D 4C 24 20 83 4C 24 2C FF 45 33 F6", 0x3, 0x7, 0x0),
+        Rel("48 8B 05 ?? ?? ?? ?? 4C 63 58 34 48 03 C1 4C 03 D8 41 8A C1", 0x3, 0x7, 0x0)}},
+    {&OFFSET_HALO1_PF_SAFE_TO_SAVE, 0xaafd48, Code, {
+        At("40 53 48 83 EC 20 33 C9 B3 01 E8 ?? ?? ?? ?? 84 C0 74 ?? 80 3D ?? ?? ?? ?? 00", 0x0),
+        Rel("E8 ?? ?? ?? ?? 84 C0 74 ?? 0F B7 05 ?? ?? ?? ?? 0F B7 C8 66 03 C3 66 89 05 ?? ?? 05 02", 0x1, 0x5, 0x0)}},
+    {&OFFSET_HALO1_PV_HS_SYNTAX, 0x1c421a0, Data, {
+        Rel("4C 8B 05 ?? ?? ?? ?? 48 0F BF 46 06 49 63 50 34 8B 4C 30 14", 0x3, 0x7, 0x0),
+        Rel("4C 8B 05 ?? ?? ?? ?? 4D 63 48 34 0F B7 C9 66 FF CA 48 8D 04 89", 0x3, 0x7, 0x0)}},
+    {&OFFSET_HALO1_PV_HS_FUNCTIONS, 0x18960f0, Data, {
+        Rel("48 0F BF C1 48 8D 0D ?? ?? ?? ?? 48 8B 04 C1 48 8B 40 08 EB", 0x7, 0xb, 0x0),
+        Rel("48 0F BF C1 4C 8D 0D ?? ?? ?? ?? 4D 8B 0C C1 41 FF 51 18 EB", 0x7, 0xb, 0x0)}},
     {&OFFSET_HALO1_PF_SCRIPT_DAMAGE_OBJECT, 0xc58310, Code, {
         At("48 89 5C 24 18 57 48 81 EC A0 00 00 00 48 8B 05", 0x0)}},
     {&OFFSET_HALO1_PF_SCRIPT_SET_SCALE, 0xb3bf34, Code, {

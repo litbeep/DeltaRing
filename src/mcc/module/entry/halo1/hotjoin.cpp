@@ -185,6 +185,7 @@ namespace Halo1::Entry::HotJoin {
         __int64 module = entry_update.m_target - entry_update.m_offset;
         if (s_active) Update(module);
         Dropout::Before(module);
+        Crowd::Lists::Update();
         Regroup::Update(module);
         Race::Update(module);
         ReversePistol::Update(module);
@@ -224,9 +225,11 @@ namespace Halo1::Entry::HotJoin {
     // above - and then moves them beside a teammate, true when it could: moved, they're where Place would bring them.
     Halo1Entry(entry_move_beside, OFFSET_HALO1_PF_PLAYER_MOVE_BESIDE, bool, move_beside, int player, int other,
                void* where) {
+        __int64 module = entry_move_beside.m_target - entry_move_beside.m_offset;
+        Crowd::Respawn::Beside(module, &other, &where);
         bool moved = ((move_beside_t)entry_move_beside.m_pOriginal)(player, other, where);
         if (moved && s_active) {
-            char* globals = Globals(entry_move_beside.m_target - entry_move_beside.m_offset);
+            char* globals = Globals(module);
             int local = globals ? LocalIndex(globals, player) : -1;
             if (local >= 0) s_place[local] = 0;
         }
@@ -282,4 +285,5 @@ namespace Halo1::Entry::HotJoin {
     }
 
     bool Active() { return s_active; }
+    int Participants(__int64 module) { return s_active ? Joined() : Regroup::Records(module); }
 }

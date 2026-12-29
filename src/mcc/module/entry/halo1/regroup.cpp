@@ -18,7 +18,8 @@ namespace Halo1::Entry::Regroup {
     EntryFeature("Halo CE missions with 3-4 players", OFFSET_HALO1_PV_PLAYERS, OFFSET_HALO1_PV_GAME_ENGINE,
                  OFFSET_HALO1_PV_SCENARIO, OFFSET_HALO1_PF_OBJECT_GET_ORIGIN, OFFSET_HALO1_PF_OBJECT_TRY_AND_GET,
                  OFFSET_HALO1_PF_OBJECT_TELEPORTED, OFFSET_HALO1_PF_START_LOCATION, OFFSET_HALO1_PF_UNIT_PLACE_AT,
-                 OFFSET_HALO1_PF_TRIGGER_CONTAINS, OFFSET_HALO1_PF_COLLISION_RAY, OFFSET_HALO1_PF_TAG_GET,
+                 OFFSET_HALO1_PF_TRIGGER_CONTAINS, OFFSET_HALO1_PF_OBJECT_IN_TRIGGER, OFFSET_HALO1_PF_COLLISION_RAY,
+                 OFFSET_HALO1_PF_TAG_GET,
                  OFFSET_HALO1_PF_PLAYER_MOVE_BESIDE, OFFSET_HALO1_PV_TAG_DATA, OFFSET_HALO1_PV_TAG_DATA_ADDRESS,
                  OFFSET_HALO1_PF_WEAPON_STATE, OFFSET_HALO1_PF_UNIT_TRY_EXIT, OFFSET_HALO1_PV_GAME_TIME,
                  OFFSET_HALO1_PF_ANIMATION_DECODE, OFFSET_HALO1_PF_TAG_ITERATOR_NEXT);
@@ -61,6 +62,8 @@ namespace Halo1::Entry::Regroup {
         for (int i = 0; i < kPlayers; ++i) count += Record(module, i) != nullptr;
         return count;
     }
+
+    bool Exists(__int64 module, int index) { return Record(module, index) != nullptr; }
 
     Party Extras(__int64 module) {
         Party party;
@@ -165,7 +168,9 @@ namespace Halo1::Entry::Regroup {
 
     // The nearest good spot around the anchor, tested before anything moves; `unit` is put there unless it's -1.
     // `any`: one where a body fits without standing on anybody or overlapping closer than 0.3 will do.
-    bool FindSpot(__int64 module, int unit, int anchor, Point* spot, bool any = false, int group = -1) {
+    // `volume`: when set, reject spots outside that trigger volume.
+    bool FindSpot(__int64 module, int unit, int anchor, Point* spot, bool any = false, int group = -1,
+                  short volume = -1) {
         constexpr float kAround[8][2] = {{1, 0},  {0.7071f, 0.7071f},   {0, 1},  {-0.7071f, 0.7071f},
                                          {-1, 0}, {-0.7071f, -0.7071f}, {0, -1}, {0.7071f, -0.7071f}};
         constexpr float kWide[16][2] = {
@@ -174,7 +179,9 @@ namespace Halo1::Entry::Regroup {
             {-1, 0},       {-0.9239f, -0.3827f}, {-0.7071f, -0.7071f}, {-0.3827f, -0.9239f},
             {0, -1},       {0.3827f, -0.9239f},  {0.7071f, -0.7071f},  {0.9239f, -0.3827f}};
         Point center = Origin(module, anchor);
+        auto contains = (char (*)(short, Point*))(module + OFFSET_HALO1_PF_TRIGGER_CONTAINS);
         auto try_spot = [&](Point at) {
+            if (volume != -1 && !contains(volume, &at)) return false;
             if (Crowded(module, unit, at, any ? 0.3f : 0.5f)) return false;
             if (!PlaceAt(module, -1, anchor, at)) return false;
             if (any ? OnBody(module, at, unit) : !GoodSpot(module, unit, at, anchor, group)) return false;
@@ -188,6 +195,43 @@ namespace Halo1::Entry::Regroup {
         for (float radius : {2.2f, 2.8f})
             for (auto& way : kWide)
                 if (try_spot({center.x + way[0] * radius, center.y + way[1] * radius, center.z + 0.1f})) return true;
+        return false;
+    }
+
+    // Moves `unit` beside one of `beside[0..count)` inside `volume`, detaching seated units via player_move_beside.
+    bool Bring(__int64 module, int unit, const int* beside, int count, short volume) {
+        if (!entry_feature->Available() || unit == -1 || count <= 0) return false;
+        bool seated = Vehicle(module, unit) != -1;
+        int player_index = -1;
+        if (seated) {
+            for (int i = 0; i < kPlayers; ++i)
+                if (Unit(module, i) == unit) {
+                    player_index = i;
+                    break;
+                }
+            if (player_index == -1) return false;
+        }
+        for (bool any : {false, true}) {
+            // From the last one brought: around the first ones it's full, and searching there took 0.6 s for 15 players.
+            for (int k = count - 1; k >= 0; --k) {
+                Point spot;
+                if (!seated) {
+                    if (!FindSpot(module, unit, beside[k], &spot, any, -1, volume)) continue;
+                    ((void (*)(int))(module + OFFSET_HALO1_PF_OBJECT_TELEPORTED))(unit);
+                    return true;
+                }
+                if (!FindSpot(module, -1, beside[k], &spot, any, -1, volume)) continue;
+                char* record = Record(module, player_index);
+                if (record == nullptr) return false;
+                int player = *(unsigned short*)record << 16 | player_index;
+                ((bool (*)(int, int, Point*))(module + OFFSET_HALO1_PF_PLAYER_MOVE_BESIDE))(player, beside[k], &spot);
+                if (Vehicle(module, unit) != -1) return false;
+                if (volume != -1 && !((char (*)(short, int))(module + OFFSET_HALO1_PF_OBJECT_IN_TRIGGER))(volume, unit))
+                    FindSpot(module, unit, beside[k], &spot, any, -1, volume);
+                ((void (*)(int))(module + OFFSET_HALO1_PF_OBJECT_TELEPORTED))(unit);
+                return true;
+            }
+        }
         return false;
     }
 

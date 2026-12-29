@@ -106,7 +106,8 @@ namespace Halo1::Entry::Hazards {
         t_in_objects_test = true;
         char result = original(volume, list, all);
         t_in_objects_test = before;
-        if (all != 0 || party.count == 0 || IgnoredVolume(module, (short)volume)) return result;
+        if (all != 0) return Crowd::Gate::Test(module, (short)volume, list, result);
+        if (party.count == 0 || IgnoredVolume(module, (short)volume)) return result;
         if (!OnlyObject(module, list, party.anchor)) return result;
         return TestParty(module, (short)volume, party, result);
     }

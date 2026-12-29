@@ -222,6 +222,15 @@ DefOffset(OFFSET_HALO1_PF_OBJECT_IN_TRIGGER, 0xB721CC) // char (short volume, in
 DefOffset(OFFSET_HALO1_PF_OBJECTS_IN_TRIGGER, 0xC572B0) // char (ushort volume, int list, char all) - volume_test_objects
 DefOffset(OFFSET_HALO1_PF_OBJECT_LIST_FIRST, 0xBFC28C) // int (ushort list, int* iterator), -1: none
 DefOffset(OFFSET_HALO1_PF_OBJECT_LIST_NEXT, 0xBFC2B8) // int (int64 unused, int* iterator), -1: none
+DefOffset(OFFSET_HALO1_PF_PLAYERS_LIST, 0xC56F98) // int () - the script function (players): a new list of every player's unit, -1: no list free
+DefOffset(OFFSET_HALO1_PV_OBJECT_LISTS, 0x2A06DD8) // data array*, 48 of 12 bytes: int16 salt, int16 variables that keep it +4, int16 count +6, first of 128 shared entries +8; lists nobody keeps are freed after the tick's scripts
+DefOffset(OFFSET_HALO1_PF_COOP_RESPAWN, 0xAD03C0) // char () - spawns those without a body beside a teammate, if no player anywhere is in danger; tried each tick once RESPAWN_TICKS is past 90; true: everybody has one
+DefOffset(OFFSET_HALO1_PV_RESPAWN_GLOBALS, 0x1C403B8) // char**: byte flags +126 (4 and 8: respawn without the danger tests), int16 why nobody respawned +130 (1 projectile or unit, 2 enemies, 3 in the air)
+DefOffset(OFFSET_HALO1_PF_ENEMIES_ATTACKING, 0xBCF01C) // char (char) - some enemy is attacking or has just seen some player
+DefOffset(OFFSET_HALO1_PV_PROPS, 0x2A8DA28) // data array*, 768 of 264 bytes: what one actor knows of one unit; unit +8, bit 0 of byte +259: it is a player's
+DefOffset(OFFSET_HALO1_PF_SAFE_TO_SAVE, 0xAAFD48) // char () - game_safe_to_save: no player anywhere is in danger, in the air or dead; also asked every 10 ticks for a waiting checkpoint
+DefOffset(OFFSET_HALO1_PV_HS_SYNTAX, 0x1C421A0) // data array*, 20 bytes each, the scripts' expressions: function +2, flags +6 (1 constant, 2 script call, 4 variable), next +8, value or first child +16
+DefOffset(OFFSET_HALO1_PV_HS_FUNCTIONS, 0x18960F0) // char*[477]: the script functions, name at +8
 DefOffset(OFFSET_HALO1_PF_SCRIPT_DAMAGE_OBJECT, 0xC58310) // int64 (int effect, int object)
 DefOffset(OFFSET_HALO1_PF_SCRIPT_SET_SCALE, 0xB3BF34) // void (int object, float scale, short ticks)
 DefOffset(OFFSET_HALO1_PF_SCRIPT_MAX_VITALITY, 0xC58478) // int64 (int unit, float health, float shield)
