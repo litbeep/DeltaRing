@@ -44,9 +44,11 @@ A lost key can be restored from the backup. A new key (lost for good, or stolen)
 
 ## A release
 
-1. Set `VERSION`, commit, and run `scratch\build.cmd` and `scratch\release_targets.cmd` (loader and Setup against a stand-in for the game).
+1. Set `VERSION` and write that version's change notes in `CHANGELOG.md` (below), commit, and run `scratch\build.cmd` and `scratch\release_targets.cmd` (loader and Setup against a stand-in for the game).
 2. Push, then tag: `git tag v0.1.0`, `git push origin v0.1.0`. The tag has to match `VERSION`.
 3. `release.yml` builds and tests, waits for your approval, signs, and makes a **draft** release.
-4. Read the draft, then publish it as the latest release (`gh release edit v0.1.0 --draft=false --latest`). From that moment every copy updates at its next start. A pre-release isn't "latest" and reaches nobody by itself.
+4. Read the draft, which starts with the change notes, then publish it as the latest release (`gh release edit v0.1.0 --draft=false --latest`). From that moment every copy updates at its next start. A pre-release isn't "latest" and reaches nobody by itself.
+
+**Change notes:** every release has a section `## x.y.z` at the top of `CHANGELOG.md`; `release.yml` stops without one and puts it into the release (`tools/release/notes.ps1` prints it). Write for players: what they notice, in short plain sentences under "New" and "Fixed", no file names, addresses or internals. Say first if everybody in a co-op group needs the version, or should run Setup once. Leave out what players don't see. Add a line when such a change is committed, not only at the release.
 
 A bad release can't be taken back by publishing an older one: release the old state under a higher version.

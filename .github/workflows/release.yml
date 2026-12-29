@@ -29,6 +29,10 @@ jobs:
           if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME, but VERSION says $version" }
           "version=$version" >> $env:GITHUB_OUTPUT
 
+      - name: The version has change notes
+        shell: pwsh
+        run: ./tools/release/notes.ps1 -Version (Get-Content VERSION -Raw).Trim()
+
       - name: Every offset use is gated
         run: python tools/offsets/check_gates.py
 
@@ -100,10 +104,12 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
           Get-ChildItem out -File | ForEach-Object { "$((Get-FileHash $_).Hash.ToLower())  $($_.Name)" } | Set-Content SHA256SUMS.txt
           $setup = (Get-FileHash out/DeltaRingSetup.exe).Hash.ToLower()
-          "Download **DeltaRingSetup.exe** and run it. Installed copies update by themselves.`n`nSHA-256 of DeltaRingSetup.exe: ``$setup```n`nDeltaRing is a free fan project. It isn't affiliated with or endorsed by Microsoft. Halo, and the art and sounds from Halo in DeltaRing Setup, belong to Microsoft." | Set-Content notes.md
+          $changes = (./tools/release/notes.ps1 -Version $env:VERSION) -join "`n"
+          "$changes`n`n## Install`n`nDownload **DeltaRingSetup.exe** and run it. Installed copies update by themselves.`n`nSHA-256 of DeltaRingSetup.exe: ``$setup```n`nDeltaRing is a free fan project. It isn't affiliated with or endorsed by Microsoft. Halo, and the art and sounds from Halo in DeltaRing Setup, belong to Microsoft." | Set-Content notes.md
           gh release create $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY --draft --verify-tag --title "DeltaRing $env:GITHUB_REF_NAME" --notes-file notes.md `
             out/DeltaRingSetup.exe out/WTSAPI32.dll out/DeltaRing.dll out/deltaring.txt SHA256SUMS.txt
           if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }

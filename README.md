@@ -55,6 +55,7 @@ To change these buttons, see [Configuration](docs/guide/configuration.md).
 
 ## More
 
+- [Change notes](CHANGELOG.md): what's new in each release
 - [Configuration](docs/guide/configuration.md): buttons, controller profiles and settings files
 - [Building from source](docs/BUILDING.md) and developer documentation
 
